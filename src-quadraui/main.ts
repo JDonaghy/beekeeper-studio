@@ -4,25 +4,125 @@
 // deliberately out: no other DB driver, no file-picker dialog (blocked by
 // quadraui#3239), no saved connections, no packaging.
 //
-// Reuse boundary, stated plainly: this talks to better-sqlite3 directly,
-// NOT Beekeeper's own `lib/db/clients/sqlite.ts` `SqliteClient` yet. That
-// file needs `apps/studio`'s tsconfig path aliases (`@/`, `@shared/`,
-// `@bksLogger`) resolved and a full `pnpm install` of the workspace (which
-// pulls in every DB driver's native deps, including several that don't
-// prebuild cleanly) — a deliberate separate step, not done here. Swapping
-// this module's `connect`/`runQuery` for the real `SqliteClient` is the
-// next concrete increment once that's sorted; the widget tree below
-// doesn't change shape when that happens, only `_connect`/`_run` do.
+// Now wired to the REAL `apps/studio/src/lib/db/clients/sqlite.ts`
+// `SqliteClient`, unmodified — not a direct better-sqlite3 call anymore.
+// That file (and its transitive deps) use Vite-only bare-specifier path
+// aliases (`@/`, `@shared/`, `@bksLogger`) that only exist at bundle time;
+// `loader-hooks.mjs` rewrites them for plain Node via the ESM `resolve`
+// hook, registered below before anything imports through them. Those
+// source files use `import`/`export`, so Node treats them as ES modules —
+// hence `await import(...)` here rather than `require()`.
+//
+// Deliberately NOT using `src-commercial/backend/lib/db/client.ts`'s
+// `createConnection` factory (keyed by `server.config.client` across every
+// DB driver) — SqliteClient is constructed directly, since M1 is SQLite
+// only and the commercial tree is out of scope.
 //
 //     node main.ts [--tui|--native]
 
-const { App, Button, Column, Row, Table, Text, TextField } = require("@quadraui/node/app");
-const Database = require("better-sqlite3");
+const Module = require("node:module");
+const { register } = Module;
+const { pathToFileURL } = require("node:url");
+const fs = require("node:fs");
+const path = require("node:path");
 
-const { createNativeServices } = require("./native.ts");
+// `process.resourcesPath` is an Electron-injected field (the packaged
+// app's extra_resources dir) with no plain-Node equivalent;
+// `mainPlatformInfo.ts` reads it unconditionally once `TEST_MODE`/
+// `isPackaged` push it down that branch. Not a real resources dir for
+// this app yet — just enough of a string for `path.resolve()` not to
+// throw on `undefined`.
+if (!(process as any).resourcesPath) {
+  (process as any).resourcesPath = path.join(__dirname, "extra_resources");
+}
+
+// `platformInfo.testMode` (gated on this env var) is also what makes
+// `resolveConfigDir()` in `common/bksConfig/mainBksConfig.ts` point at the
+// package root (where `default.config.ini`/`system.config.ini` actually
+// live) instead of `src/common/` (where they'd live if this were the real
+// bundled dev build, which copies them there) — load-bearing for config
+// loading to find real files, not an artifact of testing specifically.
+if (!process.env.TEST_MODE) {
+  process.env.TEST_MODE = "1";
+}
+
+// tsx's loader does a REAL TypeScript transform (parameter properties,
+// enums, etc.), not just erasure — beekeeper-studio's own source hits
+// syntax Node's native strip-only mode rejects ("TypeScript parameter
+// property is not supported in strip-only mode"). `tsx/esm` itself refuses
+// in-process `module.register()` ("must be loaded with --import"); its own
+// `esm/api` entry is the sanctioned in-process alternative.
+require("tsx/esm/api").register();
+// tsx's CJS-side patch handles extension-less relative requires nested
+// inside tsx-transformed files (e.g. `./models` resolving to `models.ts`)
+// — the alias-rewriting patch below only covers the `@/`-style prefixes,
+// not every plain relative import in the dependency tree.
+require("tsx/cjs");
+
+// `loader-hooks.mjs` rewrites `@/`/`@shared/`/`@bksLogger` for the ESM
+// `import()` path. But tsx transforms these ESM source files to CJS
+// output, so Node loads them via `require()` under the hood — and their
+// OWN nested `@shared/...`-style imports become plain CJS `require()`
+// calls, which the ESM resolve hook never sees. Same alias table, applied
+// to `Module._resolveFilename` directly, covers that path too.
+const studioSrc = path.resolve(__dirname, "../apps/studio/src");
+const CJS_ALIASES = [
+  ["@shared/", path.join(studioSrc, "shared") + path.sep],
+  ["@commercial/", path.resolve(studioSrc, "../src-commercial") + path.sep],
+  ["@bksLogger", path.join(studioSrc, "lib/log/mainLogger.ts")],
+  ["@/", studioSrc + path.sep],
+];
+const EXTENSION_CANDIDATES = ["", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.js"];
+function resolveWithExtension(absPath: string): string {
+  for (const ext of EXTENSION_CANDIDATES) {
+    if (fs.existsSync(absPath + ext) && fs.statSync(absPath + ext).isFile()) return absPath + ext;
+  }
+  return absPath;
+}
+const electronShimPath = path.join(__dirname, "electron-shim.ts");
+const origResolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request: string, ...rest: unknown[]) {
+  if (request === "electron") {
+    return origResolveFilename.call(this, electronShimPath, ...rest);
+  }
+  for (const [prefix, target] of CJS_ALIASES) {
+    if (request === prefix || request.startsWith(prefix)) {
+      const restPath = request === prefix ? "" : request.slice(prefix.length);
+      const resolved = request === prefix ? target : path.join(target, restPath);
+      return origResolveFilename.call(this, resolveWithExtension(resolved), ...rest);
+    }
+  }
+  return origResolveFilename.call(this, request, ...rest);
+};
+
+register("./loader-hooks.mjs", pathToFileURL(__filename));
+
+const { App, Button, Column, Row, Table, Text, TextField } = require("@quadraui/node/app");
+
+// tsx's registration above also hooks plain `require()` of `.ts` files and
+// wraps CJS `module.exports` in `{ __esModule, default }`, so this can't
+// destructure `createNativeServices` directly off the require() result
+// the way it could before tsx was in the picture.
+const _native = require("./native.ts");
+const createNativeServices = _native.createNativeServices ?? _native.default.createNativeServices;
 
 function cell(text: string) {
   return { spans: [{ text, fg: null, bg: null }] };
+}
+
+/** Minimal `IDbConnectionServer`/`IDbConnectionDatabase` shape `SqliteClient`
+ * and `BasicDatabaseClient` actually read (`server.config.client`,
+ * `server.config.readOnlyMode`, `server.config.options.createDatabaseFile`,
+ * `server.db[...]` in `disconnect()`, `database.database`/`.connecting`/
+ * `.connected`) — read from the source directly rather than guessed. */
+async function makeSqliteClient(dbPath: string) {
+  const { SqliteClient } = await import("@/lib/db/clients/sqlite.ts");
+  const server = {
+    config: { client: "sqlite", readOnlyMode: false, options: {} },
+    db: {},
+  };
+  const database = { database: dbPath, connecting: false, connected: false };
+  return new SqliteClient(server, database);
 }
 
 class BeekeeperQuadraui {
@@ -33,7 +133,7 @@ class BeekeeperQuadraui {
   query = "select sqlite_version() as version;";
   status = "Not connected";
 
-  db: InstanceType<typeof Database> | null = null;
+  client: Awaited<ReturnType<typeof makeSqliteClient>> | null = null;
   columns: string[] = [];
   rows: unknown[][] = [];
 
@@ -42,39 +142,48 @@ class BeekeeperQuadraui {
     this.native = createNativeServices(this.app.qui);
   }
 
+  // Both fire-and-forget: `SqliteClient.connect()`/`.executeQuery()` are
+  // real async methods now, but Button's `onClick`/TextField's `onSubmit`
+  // are typed `() => void` — same pattern as the framework's own
+  // `sample_app.ts` (`_confirmDelete`'s `.then()`), relying on the next
+  // render pass to pick up the mutated `status`/`columns`/`rows`.
   private _connect(): void {
-    try {
-      this.db?.close();
-      this.db = new Database(this.dbPath, { readonly: false, fileMustExist: true });
-      this.status = `Connected: ${this.dbPath}`;
-    } catch (err) {
-      this.db = null;
-      this.status = `Connect failed: ${(err as Error).message}`;
-    }
+    this.status = "Connecting...";
+    makeSqliteClient(this.dbPath)
+      .then(async (client) => {
+        await client.connect();
+        this.client = client;
+        this.status = `Connected: ${this.dbPath}`;
+      })
+      .catch((err: Error) => {
+        this.client = null;
+        this.status = `Connect failed: ${err.message}`;
+      });
   }
 
   private _run(): void {
-    if (!this.db) {
+    if (!this.client) {
       this.status = "Not connected";
       return;
     }
-    try {
-      const stmt = this.db.prepare(this.query);
-      if (stmt.reader) {
-        const colInfo = stmt.columns();
-        this.columns = colInfo.map((c: { name: string }) => c.name);
-        const rawRows = stmt.all() as Record<string, unknown>[];
-        this.rows = rawRows.map((r) => this.columns.map((c) => r[c]));
-        this.status = `${this.rows.length} row(s)`;
-      } else {
-        const info = stmt.run();
-        this.columns = ["changes", "lastInsertRowid"];
-        this.rows = [[info.changes, info.lastInsertRowid]];
-        this.status = `OK (${info.changes} row(s) changed)`;
-      }
-    } catch (err) {
-      this.status = `Query failed: ${(err as Error).message}`;
-    }
+    this.status = "Running...";
+    this.client
+      .executeQuery(this.query)
+      .then((results: Array<{ fields: { name: string }[]; rows: Record<string, unknown>[]; rowCount: number | null }>) => {
+        const result = results[0];
+        if (!result) {
+          this.columns = [];
+          this.rows = [];
+          this.status = "No result";
+          return;
+        }
+        this.columns = result.fields.map((f) => f.name);
+        this.rows = result.rows.map((row) => this.columns.map((c) => row[c]));
+        this.status = `${result.rowCount ?? this.rows.length} row(s)`;
+      })
+      .catch((err: Error) => {
+        this.status = `Query failed: ${err.message}`;
+      });
   }
 
   private _view() {
