@@ -1,0 +1,10 @@
+{
+  "name": "beekeeper-quadraui",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Milestone 1: quadraui UI shell for beekeeper-studio, connect+query+grid against SQLite only.",
+  "dependencies": {
+    "@quadraui/node": "file:../../quadraui/quadraui-node",
+    "better-sqlite3": "^13.0.3"
+  }
+}
