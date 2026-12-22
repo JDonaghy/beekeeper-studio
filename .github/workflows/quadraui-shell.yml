@@ -1,0 +1,60 @@
+name: Quadraui Shell
+
+# Headless tests for the quadraui UI shell in src-quadraui/.
+# The shell imports the real database clients from apps/studio, so the
+# monorepo's dependencies are installed the same way studio-test.yml does.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Shell tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Node.js, NPM, PNPM, and jq
+        uses: jdx/mise-action@v5
+
+      - name: Compute runner image cache id
+        shell: bash
+        run: echo "RUNNER_IMAGE_ID=${ImageOS:-unknown}" >> "$GITHUB_ENV"
+
+      - name: Cache node_modules
+        id: cache-nm
+        uses: actions/cache@v5
+        with:
+          path: |
+            node_modules
+            apps/studio/node_modules
+            apps/ui-kit/node_modules
+          key: node-modules-${{ env.RUNNER_IMAGE_ID }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install monorepo dependencies
+        if: steps.cache-nm.outputs.cache-hit != 'true'
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          command: pnpm install --frozen-lockfile --fetch-timeout 100000
+        env:
+          HUSKY: "0"
+
+      - name: Install shell dependencies
+        working-directory: src-quadraui
+        run: npm ci
+
+      - name: Run shell tests
+        working-directory: src-quadraui
+        run: npm test

@@ -1,5 +1,35 @@
 # CLAUDE.md
 
+## This fork: beekeeper-quadraui
+
+This repository is a fork of Beekeeper Studio that replaces the Electron + Vue UI with
+[quadraui](https://github.com/JDonaghy/quadraui) through `@quadraui/node`. The goal is
+the same look and feel as the original. The new shell lives in `src-quadraui/`. Rules
+for work in this fork, enforced by review:
+
+- **Never import or copy code from any `src-commercial/` directory.** It is under the
+  commercial licence in `LICENSE-COMMERCIAL.md`, not GPLv3. Use the GPL code instead
+  (`apps/studio/src/lib/db/clients/`, `apps/studio/src/handlers/`), unmodified where
+  possible. If something you need only exists in `src-commercial/`, stop and say so.
+- **Keep the I/O behind async service interfaces.** The shell talks to databases
+  through TypeScript interfaces, not by constructing clients inside UI code, so a
+  remote implementation can be swapped in later (quadraui's
+  `docs/WEB_GATEWAY_PROPOSAL.md`). Handlers return their promise, so
+  `@quadraui/node` re-renders when it settles.
+- **UI is built from quadraui widgets, not re-implemented.** If a widget is missing
+  something, file it against JDonaghy/quadraui instead of working around it here.
+- **Every UI change ships a headless test** in `src-quadraui/tests/`, driven with
+  `@quadraui/node/testing`'s `harness` (find by id/text, `clickText`, `assertText`;
+  never hard-coded coordinates). Run with `npm test` in `src-quadraui/`.
+- **Leave the upstream Electron app working.** Don't modify `apps/studio` source to
+  suit the shell beyond small, upstreamable changes, so upstream merges stay easy.
+- `@quadraui/node` comes from npm (see `src-quadraui/package.json`). To develop
+  against a local quadraui checkout, use `npm link` locally; never commit a `file:`
+  dependency.
+
+The rest of this file is upstream's guidance for the Electron app.
+
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview

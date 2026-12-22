@@ -142,14 +142,13 @@ class BeekeeperQuadraui {
     this.native = createNativeServices(this.app.qui);
   }
 
-  // Both fire-and-forget: `SqliteClient.connect()`/`.executeQuery()` are
-  // real async methods now, but Button's `onClick`/TextField's `onSubmit`
-  // are typed `() => void` — same pattern as the framework's own
-  // `sample_app.ts` (`_confirmDelete`'s `.then()`), relying on the next
-  // render pass to pick up the mutated `status`/`columns`/`rows`.
-  private _connect(): void {
+  // Both return their promise so the handlers that call them do too:
+  // @quadraui/node awaits a promise returned from an `on*` callback and
+  // re-renders when it settles, and `App.drain()` (used by the tests)
+  // waits on exactly those promises.
+  private _connect(): Promise<void> {
     this.status = "Connecting...";
-    makeSqliteClient(this.dbPath)
+    return makeSqliteClient(this.dbPath)
       .then(async (client) => {
         await client.connect();
         this.client = client;
@@ -161,13 +160,13 @@ class BeekeeperQuadraui {
       });
   }
 
-  private _run(): void {
+  private _run(): Promise<void> {
     if (!this.client) {
       this.status = "Not connected";
-      return;
+      return Promise.resolve();
     }
     this.status = "Running...";
-    this.client
+    return this.client
       .executeQuery(this.query)
       .then((results: Array<{ fields: { name: string }[]; rows: Record<string, unknown>[]; rowCount: number | null }>) => {
         const result = results[0];
