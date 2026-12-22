@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Shared helpers for the versioned hooks in this directory.  Sourced, not run.
 #
 # WHY THESE HOOKS EXIST AT ALL: setting `core.hooksPath` REPLACES `.git/hooks`
