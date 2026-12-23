@@ -23,10 +23,44 @@ export interface QueryResult {
   rowCount: number;
 }
 
+/** A table or view, as it appears in the schema browser. */
+export interface TableInfo {
+  name: string;
+  /** `null` for drivers without schemas, such as SQLite. */
+  schema: string | null;
+  kind: "table" | "view";
+}
+
+/** A single column, as it appears in a table tab. */
+export interface ColumnInfo {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  primaryKey: boolean;
+}
+
+export interface OrderByClause {
+  column: string;
+  direction: "ASC" | "DESC";
+}
+
+export interface SelectTopOptions {
+  offset: number;
+  limit: number;
+  orderBy?: OrderByClause[];
+  schema?: string | null;
+}
+
 /** An open connection. A remote implementation backs this with a session id. */
 export interface DbSession {
   /** Runs `sql`; a script with several statements yields one result each. */
   query(sql: string): Promise<QueryResult[]>;
+  /** Tables and views in the connected database. */
+  listTables(): Promise<TableInfo[]>;
+  /** Columns of `table`, in ordinal position order. */
+  listColumns(table: string, schema?: string | null): Promise<ColumnInfo[]>;
+  /** One page of `table`'s rows. */
+  selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   close(): Promise<void>;
 }
 
