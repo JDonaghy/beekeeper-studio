@@ -34,6 +34,10 @@ fork, enforced by review:
 - `@quadraui/node` comes from npm (see `src-quadraui/package.json`). To develop
   against a local quadraui checkout, use `npm link` locally; never commit a `file:`
   dependency.
+- **The Electron build, E2E and release workflows are disabled** in the repo's Actions
+  settings, not in their files, so `.github/workflows/` still matches upstream. A
+  pull request here runs Quadraui Shell, Studio Tests and the DB integration tests.
+  Don't edit or delete the disabled workflow files, and don't expect them to run.
 
 The rest of this file is upstream's guidance for the Electron app.
 
