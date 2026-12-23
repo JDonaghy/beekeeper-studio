@@ -4,18 +4,26 @@
 
 This repository is a fork of Beekeeper Studio that replaces the Electron + Vue UI with
 [quadraui](https://github.com/JDonaghy/quadraui) through `@quadraui/node`. The goal is
-the same look and feel as the original. The new shell lives in `src-quadraui/`. Rules
-for work in this fork, enforced by review:
+the same look and feel as the original. The new shell lives in `src-quadraui/`.
+
+The fork exists to show what quadraui can do: one TypeScript codebase that runs as a
+faster native client, in a terminal, and later in a browser behind a gateway. It
+stays a GPLv3 fork that tracks upstream closely. It is not aimed at an upstream merge,
+but it shouldn't drift so far that one becomes impossible. Rules for work in this
+fork, enforced by review:
 
 - **Never import or copy code from any `src-commercial/` directory.** It is under the
   commercial licence in `LICENSE-COMMERCIAL.md`, not GPLv3. Use the GPL code instead
   (`apps/studio/src/lib/db/clients/`, `apps/studio/src/handlers/`), unmodified where
   possible. If something you need only exists in `src-commercial/`, stop and say so.
-- **Keep the I/O behind async service interfaces.** The shell talks to databases
-  through TypeScript interfaces, not by constructing clients inside UI code, so a
-  remote implementation can be swapped in later (quadraui's
-  `docs/WEB_GATEWAY_PROPOSAL.md`). Handlers return their promise, so
-  `@quadraui/node` re-renders when it settles.
+- **Keep the I/O behind async service interfaces.** UI code reaches databases only
+  through `DbService` in `src-quadraui/services/db.ts`, never by importing a client,
+  so a remote implementation can be swapped in later (quadraui's
+  `docs/WEB_GATEWAY_PROPOSAL.md`). Service arguments and results are plain JSON data,
+  and `services/db.ts` imports nothing. Only `services/local-*.ts` may touch
+  `apps/studio` code or `studio-runtime.ts`. A new kind of I/O (files, saved
+  connections, export) gets its own interface in `services/` the same way. Handlers
+  return their promise, so `@quadraui/node` re-renders when it settles.
 - **UI is built from quadraui widgets, not re-implemented.** If a widget is missing
   something, file it against JDonaghy/quadraui instead of working around it here.
 - **Every UI change ships a headless test** in `src-quadraui/tests/`, driven with
