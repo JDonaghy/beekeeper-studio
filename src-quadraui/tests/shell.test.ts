@@ -39,3 +39,61 @@ test("connect to a SQLite file, run a query, see the rows", async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the UI works against any DbService, including its errors", async () => {
+  const calls: string[] = [];
+  const fake = {
+    async connect(spec: { client: string; path: string }) {
+      calls.push(`connect ${spec.client} ${spec.path}`);
+      if (spec.path === "missing") throw new Error("no such file");
+      return {
+        async query(sql: string) {
+          calls.push(`query ${sql}`);
+          if (sql === "bad") throw new Error("syntax error");
+          return [{ columns: ["n"], rows: [[1], [null]], rowCount: 2 }];
+        },
+        async close() {
+          calls.push("close");
+        },
+      };
+    },
+  };
+  const bq = new BeekeeperQuadraui(100, 30, fake);
+  const h = harness(bq.app);
+  try {
+    h.focus("db:path");
+    h.type("missing");
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    h.refresh();
+    h.assertText("Connect failed: no such file");
+
+    bq.dbPath = "mem";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    bq.query = "select n";
+    h.clickText("Run");
+    await bq.app.drain(5000);
+    h.refresh();
+    h.assertText("NULL", "2 row(s)");
+
+    bq.query = "bad";
+    h.clickText("Run");
+    await bq.app.drain(5000);
+    h.refresh();
+    h.assertText("Query failed: syntax error");
+
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    assert.deepEqual(calls, [
+      "connect sqlite missing",
+      "connect sqlite mem",
+      "query select n",
+      "query bad",
+      "close",
+      "connect sqlite mem",
+    ]);
+  } finally {
+    h.close();
+  }
+});
