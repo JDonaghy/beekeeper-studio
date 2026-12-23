@@ -4,7 +4,16 @@
 // `src-commercial/backend/lib/db/client.ts`'s `createConnection` factory:
 // that tree is under the commercial licence and this fork never uses it.
 
-import type { CellValue, ConnectionSpec, DbService, DbSession, QueryResult } from "./db.ts";
+import type {
+  CellValue,
+  ColumnInfo,
+  ConnectionSpec,
+  DbService,
+  DbSession,
+  QueryResult,
+  SelectTopOptions,
+  TableInfo,
+} from "./db.ts";
 
 require("../studio-runtime.ts");
 
@@ -41,6 +50,62 @@ function toQueryResult(result: DriverResult): QueryResult {
   return { columns, rows, rowCount: result.rowCount ?? rows.length };
 }
 
+/** The slice of `SqliteClient`/`BasicDatabaseClient` schema methods that back
+ * `DbSession.listTables`/`listColumns`/`selectTop`. */
+interface SchemaClient {
+  listTables(): Promise<{ name: string }[]>;
+  listViews(): Promise<{ name: string }[]>;
+  listTableColumns(table: string, schema?: string): Promise<{ columnName: string; dataType: string; nullable: boolean }[]>;
+  getPrimaryKeys(table: string, schema?: string): Promise<{ columnName: string }[]>;
+  getTableLength(table: string, schema?: string): Promise<number>;
+  selectTop(
+    table: string,
+    offset: number,
+    limit: number,
+    orderBy: { field: string; dir: "ASC" | "DESC" }[],
+    filters: string | unknown[],
+    schema?: string,
+  ): Promise<{ result: Record<string, unknown>[]; fields: { name: string }[] }>;
+}
+
+async function listTables(client: SchemaClient): Promise<TableInfo[]> {
+  const [tables, views] = await Promise.all([client.listTables(), client.listViews()]);
+  return [
+    ...tables.map((t) => ({ name: toCell(t.name) as string, schema: null, kind: "table" as const })),
+    ...views.map((v) => ({ name: toCell(v.name) as string, schema: null, kind: "view" as const })),
+  ];
+}
+
+async function listColumns(client: SchemaClient, table: string, schema?: string | null): Promise<ColumnInfo[]> {
+  const [columns, primaryKeys] = await Promise.all([
+    client.listTableColumns(table, schema ?? undefined),
+    client.getPrimaryKeys(table, schema ?? undefined),
+  ]);
+  const pkNames = new Set(primaryKeys.map((pk) => pk.columnName));
+  return columns.map((c) => ({
+    name: toCell(c.columnName) as string,
+    dataType: toCell(c.dataType) as string,
+    nullable: toCell(c.nullable) as boolean,
+    primaryKey: pkNames.has(c.columnName),
+  }));
+}
+
+async function selectTop(
+  client: SchemaClient,
+  table: string,
+  options: SelectTopOptions,
+): Promise<QueryResult & { totalRows?: number }> {
+  const orderBy = (options.orderBy ?? []).map((o) => ({ field: o.column, dir: o.direction }));
+  const schema = options.schema ?? undefined;
+  const [page, totalRows] = await Promise.all([
+    client.selectTop(table, options.offset, options.limit, orderBy, [], schema),
+    client.getTableLength(table, schema),
+  ]);
+  const columns = page.fields.map((f) => f.name);
+  const rows = page.result.map((row) => columns.map((c) => toCell(row[c])));
+  return { columns, rows, rowCount: rows.length, totalRows };
+}
+
 function createLocalDbService(): DbService {
   return {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
@@ -51,6 +116,9 @@ function createLocalDbService(): DbService {
           const results: DriverResult[] = await client.executeQuery(sql);
           return results.map(toQueryResult);
         },
+        listTables: () => listTables(client),
+        listColumns: (table: string, schema?: string | null) => listColumns(client, table, schema),
+        selectTop: (table: string, options: SelectTopOptions) => selectTop(client, table, options),
         close: () => client.disconnect(),
       };
     },
