@@ -94,6 +94,34 @@ test("running a query fills that tab's results; a second tab keeps its own text 
   }
 });
 
+test("the editor and results panes each get more than a single row of height", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb());
+  const h = harness(bq.app);
+  try {
+    bq.dbPath = "mem";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+
+    // Five editor lines and five result rows, each with a distinct marker:
+    // if the `Column`/`Row` height distribution regresses to giving the
+    // `CodeEditor`/`Table` only their first painted row, only "line_a"/
+    // "r0" would still be on screen -- the later lines would be clipped
+    // out of the rendered viewport, not just scrolled.
+    bq.tabs[0].doc.setText("line_a\nline_b\nline_c\nline_d\nline_e");
+    bq.session!.query = async () => [
+      { columns: ["x"], rows: [["r0"], ["r1"], ["r2"], ["r3"], ["r4"]], rowCount: 5 },
+    ];
+    h.clickText("Run");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    h.assertText("line_a", "line_b", "line_c", "line_d", "line_e");
+    h.assertText("r0", "r1", "r2", "r3", "r4");
+  } finally {
+    h.close();
+  }
+});
+
 test("connect and query errors surface in the status bar", async () => {
   const bq = new BeekeeperQuadraui(100, 45, fakeDb());
   const h = harness(bq.app);

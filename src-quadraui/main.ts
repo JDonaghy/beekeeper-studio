@@ -143,7 +143,9 @@ class BeekeeperQuadraui {
         tab.columns = result.columns;
         tab.rows = result.rows as CellValue[][];
         tab.rowCount = result.rowCount;
-        this.status = `${result.rowCount} row(s)`;
+        // Not "N row(s)" here too -- the status bar's own right side
+        // already shows that for the active tab (see renderStatusBar).
+        this.status = "Query OK";
       })
       .catch((err: Error) => {
         this.status = `Query failed: ${err.message}`;
