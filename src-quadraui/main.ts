@@ -45,6 +45,7 @@ class BeekeeperQuadraui {
   tabs: Tab[] = [];
   activeTabIndex = 0;
   private _tabSeq = 0;
+  private _tableTabSeq = 0;
 
   // 30 rows (M1's default) is enough for three flat widgets but not for a
   // menu bar, sidebar/tabs and status bar stacked at once -- too short and
@@ -127,8 +128,8 @@ class BeekeeperQuadraui {
       this.activeTabIndex = existing;
       return;
     }
-    this._tabSeq += 1;
-    const tab = createTableTab(`table:${this._tabSeq}`, table.name, table.schema);
+    this._tableTabSeq += 1;
+    const tab = createTableTab(`table:${this._tableTabSeq}`, table.name, table.schema);
     this.tabs.push(tab);
     this.activeTabIndex = this.tabs.length - 1;
     return this._loadTablePage(tab, 0, tab.lastLimit);

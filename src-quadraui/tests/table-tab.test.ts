@@ -73,12 +73,22 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
 
     // Scrolling well past the loaded window asks for a page near the new
     // position, by absolute offset -- never the whole table in between.
-    h.scrollAt(50, 20, -5000);
+    // The wheel turns over a cell the grid itself painted (located by its
+    // text, not a fixed coordinate); the harness has no widget-level scroll.
+    const [gridX, gridY] = h.locateAll("row5")[0];
+    h.scrollAt(gridX, gridY, -5000);
     await bq.app.drain(5000);
     h.refresh();
     assert.equal(calls.length, 2);
-    assert.ok(calls[1].offset > 1000, `expected a far offset, got ${calls[1].offset}`);
-    assert.ok(calls[1].offset < TOTAL_ROWS);
+    const results = h.find({ id: `${tableTab.id}:results:0` });
+    const viewportTop = results.scrollOffset;
+    assert.ok(viewportTop > 1000, `expected the viewport scrolled far down, got ${viewportTop}`);
+    // The requested page covers exactly where the viewport now sits.
+    assert.ok(
+      calls[1].offset <= viewportTop && viewportTop < calls[1].offset + calls[1].limit,
+      `page ${calls[1].offset}+${calls[1].limit} doesn't cover viewport top ${viewportTop}`,
+    );
+    h.assertText(`row${viewportTop}`);
 
     // A handful of pages fetched for the whole session so far, nowhere
     // close to the ~200 a naive whole-table load would need.
@@ -92,6 +102,16 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     assert.equal(sortCall.offset, 0);
     assert.deepEqual(sortCall.orderBy, [{ column: "x", direction: "ASC" }]);
     h.assertText("row0");
+
+    // A second click on the same header toggles to descending.
+    h.clickText("x");
+    await bq.app.drain(5000);
+    h.refresh();
+    const descCall = calls[calls.length - 1];
+    assert.equal(descCall.offset, 0);
+    assert.deepEqual(descCall.orderBy, [{ column: "x", direction: "DESC" }]);
+    h.assertText(`row${TOTAL_ROWS - 1}`);
+    assert.ok(calls.length <= 6, `fetched ${calls.length} pages, expected only a few`);
 
     // Opening the same table again focuses the existing tab instead of
     // opening a second one, and fetches nothing new.
@@ -157,6 +177,9 @@ test("a late reply to a superseded table-page request is dropped instead of over
     const openPromise = bq._openTableTab([0]);
     assert.equal(calls.length, 1, "the initial unsorted page was requested");
     const tableTab = bq.tabs[bq.activeTabIndex];
+    bq.app.step();
+    h.refresh();
+    assert.match(h.find({ id: "statusbar" }).text, /Loading\.\.\./, "the status bar shows the pending load");
 
     const sortPromise = bq._onTableSort(tableTab.id, 0, true);
     assert.equal(calls.length, 2, "the sort re-issued its own offset-0 request");
@@ -179,6 +202,7 @@ test("a late reply to a superseded table-page request is dropped instead of over
     assert.deepEqual(tableTab.rows, [["sorted0"]], "the stale unsorted reply must not overwrite the sorted one");
     assert.equal(tableTab.rowCount, 1, "the stale reply's row count must not apply either");
     h.assertNotText("unsorted0");
+    assert.doesNotMatch(h.find({ id: "statusbar" }).text, /Loading/, "no load is pending any more");
   } finally {
     h.close();
   }

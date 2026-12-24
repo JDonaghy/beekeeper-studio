@@ -17,6 +17,7 @@ function renderStatusBar(status: string, activeTab?: Tab) {
   const left = [segment(status)];
   const right: ReturnType<typeof segment>[] = [];
   if (activeTab) {
+    if (activeTab.kind === "table" && activeTab.loading) right.push(segment("Loading..."));
     if (activeTab.rowCount !== null) right.push(segment(`${activeTab.rowCount} row(s)`));
     if (activeTab.kind === "query" && activeTab.queryMs !== null) right.push(segment(`${activeTab.queryMs} ms`));
   }

@@ -17,6 +17,7 @@
 // grow gets the rest.
 
 import type { QueryTab, Tab as TabModel, TableTab } from "./types.ts";
+import type { CellValue } from "../services/db.ts";
 
 const { Button, Column, CodeEditor, Document, Row, Split, Tab, Table, Tabs } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
@@ -66,11 +67,16 @@ function createTableTab(id: string, tableName: string, schema: string | null): T
   };
 }
 
-function renderQueryTabContent(tab: QueryTab, onRun: () => void) {
-  const tableColumns = tab.columns.length ? tab.columns.map((title) => ({ title })) : [{ title: "(no results yet)" }];
-  const tableRows = tab.rows.map((row) => ({
+/** Result rows as `Table` rows, with SQL `NULL` spelled out. */
+function toTableRows(rows: CellValue[][]) {
+  return rows.map((row) => ({
     cells: row.map((v) => cell(v === null ? "NULL" : String(v))),
   }));
+}
+
+function renderQueryTabContent(tab: QueryTab, onRun: () => void) {
+  const tableColumns = tab.columns.length ? tab.columns.map((title) => ({ title })) : [{ title: "(no results yet)" }];
+  const tableRows = toTableRows(tab.rows);
   // The Run button lives inside the editor pane (alongside the
   // `CodeEditor`) rather than in a `Row` wrapped around the whole `Split`,
   // so the `Split`'s own two children are the editor pane and the results
@@ -96,9 +102,7 @@ function renderTableTabContent(
   handlers: { onRowsRequested: (start: number, count: number) => void; onSort: (col: number, ascending: boolean) => void },
 ) {
   const tableColumns = tab.columns.length ? tab.columns.map((title) => ({ title })) : [{ title: "(loading...)" }];
-  const tableRows = tab.rows.map((row) => ({
-    cells: row.map((v) => cell(v === null ? "NULL" : String(v))),
-  }));
+  const tableRows = toTableRows(tab.rows);
   // `window` is only meaningful once the total is known -- before the first
   // page lands there's nothing to window against yet.
   const window = tab.rowCount !== null ? { start: tab.windowStart, total: tab.rowCount } : undefined;
