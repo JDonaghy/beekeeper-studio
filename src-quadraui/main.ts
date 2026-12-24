@@ -12,13 +12,13 @@
 //
 //     tsx main.ts [--tui|--native]
 
-import type { CellValue, ColumnInfo, DbService, DbSession, TableInfo } from "./services/db.ts";
+import type { CellValue, ColumnInfo, DbService, DbSession, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
-import type { QueryTab } from "./ui/types.ts";
+import type { Tab, TableTab } from "./ui/types.ts";
 
 const { App, Column, keyName, Split } = require("@quadraui/node/app");
 const { renderSidebar } = require("./ui/sidebar.ts");
-const { createQueryTab, renderTabsArea } = require("./ui/tabs.ts");
+const { createQueryTab, createTableTab, renderTabsArea } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
 
@@ -42,7 +42,7 @@ class BeekeeperQuadraui {
   expandedTables: Set<number> = new Set();
   columnsByTable: ColumnsByTable = new Map();
 
-  tabs: QueryTab[] = [];
+  tabs: Tab[] = [];
   activeTabIndex = 0;
   private _tabSeq = 0;
 
@@ -111,6 +111,76 @@ class BeekeeperQuadraui {
       });
   }
 
+  // Enter/double-click on a table row in the sidebar (`path.length === 1` --
+  // a column row's own path is longer and is left to `_toggleTable`
+  // above). Reuses an already-open tab for the same table/schema rather
+  // than opening a second one, the same "reveal if open" rule every other
+  // editor's tree follows.
+  private _openTableTab(path: number[]): Promise<void> | void {
+    if (path.length !== 1 || !this.session) return;
+    const table = this.tables[path[0]];
+    if (!table) return;
+    const existing = this.tabs.findIndex(
+      (t): t is TableTab => t.kind === "table" && t.tableName === table.name && t.schema === table.schema,
+    );
+    if (existing !== -1) {
+      this.activeTabIndex = existing;
+      return;
+    }
+    this._tabSeq += 1;
+    const tab = createTableTab(`table:${this._tabSeq}`, table.name, table.schema);
+    this.tabs.push(tab);
+    this.activeTabIndex = this.tabs.length - 1;
+    return this._loadTablePage(tab, 0, tab.lastLimit);
+  }
+
+  /** Fetches rows `offset..offset+limit` of `tab`'s table and replaces its loaded window with that page. */
+  private _loadTablePage(tab: TableTab, offset: number, limit: number): Promise<void> {
+    if (!this.session) return Promise.resolve();
+    const orderBy: OrderByClause[] | undefined =
+      tab.sortCol !== null && tab.columns[tab.sortCol] !== undefined
+        ? [{ column: tab.columns[tab.sortCol], direction: tab.sortAscending ? "ASC" : "DESC" }]
+        : undefined;
+    tab.loading = true;
+    tab.lastLimit = limit;
+    return this.session
+      .selectTop(tab.tableName, { offset, limit, orderBy, schema: tab.schema })
+      .then((result) => {
+        tab.columns = result.columns;
+        tab.rows = result.rows as CellValue[][];
+        tab.windowStart = offset;
+        tab.rowCount = result.totalRows ?? tab.rowCount;
+        tab.loading = false;
+      })
+      .catch((err: Error) => {
+        tab.loading = false;
+        this.status = `Load failed: ${err.message}`;
+      });
+  }
+
+  /** The results `Table`'s own `items_window` asking for another slice -- the widget, not the shell, decides which rows it needs. */
+  private _onTableRowsRequested(tabId: string, start: number, count: number): Promise<void> | void {
+    const tab = this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+    if (!tab) return;
+    return this._loadTablePage(tab, start, count);
+  }
+
+  /** A header click: re-sorts from the top, keeping the page size the table last asked for. */
+  private _onTableSort(tabId: string, col: number, ascending: boolean): Promise<void> | void {
+    const tab = this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+    if (!tab) return;
+    tab.sortCol = col;
+    tab.sortAscending = ascending;
+    tab.windowStart = 0;
+    tab.rows = [];
+    // Remounts the results `Table` (see `TableTab.sortSeq`'s own doc): the
+    // viewport may be scrolled deep into the previous sort's rows, and a
+    // same-id re-render with the window merely reset to the (now much
+    // smaller) top slice leaves the widget showing nothing.
+    tab.sortSeq += 1;
+    return this._loadTablePage(tab, 0, tab.lastLimit);
+  }
+
   private _newTab(): void {
     this._tabSeq += 1;
     const tab = createQueryTab(`tab:${this._tabSeq}`, `Query ${this._tabSeq}`);
@@ -120,7 +190,7 @@ class BeekeeperQuadraui {
 
   private _runTab(index: number): Promise<void> {
     const tab = this.tabs[index];
-    if (!tab) return Promise.resolve();
+    if (!tab || tab.kind !== "query") return Promise.resolve();
     if (!this.session) {
       this.status = "Not connected";
       return Promise.resolve();
@@ -187,12 +257,15 @@ class BeekeeperQuadraui {
       expandedTables: this.expandedTables,
       columnsByTable: this.columnsByTable,
       onToggleExpand: (path: number[]) => this._toggleTable(path),
+      onActivateTable: (path: number[]) => this._openTableTab(path),
     });
 
     const mainArea = renderTabsArea(this.tabs, this.activeTabIndex, {
       onActivate: (i: number) => (this.activeTabIndex = i),
       onRun: (i: number) => this._runTab(i),
       onNewTab: () => this._newTab(),
+      onRowsRequested: (tabId: string, start: number, count: number) => this._onTableRowsRequested(tabId, start, count),
+      onSort: (tabId: string, col: number, ascending: boolean) => this._onTableSort(tabId, col, ascending),
     });
 
     const body = Split(sidebar, mainArea, {

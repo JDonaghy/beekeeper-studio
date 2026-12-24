@@ -2,7 +2,8 @@
 // the connected database's tables/views after one. A table's columns load
 // lazily, through `DbSession.listColumns`, the first time it expands --
 // `columnsByTable` caches them (and "loading" while the call is in
-// flight) so re-expanding doesn't refetch.
+// flight) so re-expanding doesn't refetch. Activating a table row (Enter,
+// or a double-click) opens it as a table tab (main.ts's `_openTableTab`).
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
 
@@ -20,6 +21,7 @@ interface SidebarOptions {
   expandedTables: Set<number>;
   columnsByTable: ColumnsByTable;
   onToggleExpand: (path: number[]) => void;
+  onActivateTable: (path: number[]) => void;
 }
 
 function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTable: ColumnsByTable) {
@@ -51,6 +53,7 @@ function renderSidebar(options: SidebarOptions) {
     ? Tree(treeRows(options.tables, options.expandedTables, options.columnsByTable), {
         id: "sidebar:tree",
         onToggleExpand: (path: number[]) => options.onToggleExpand(path),
+        onActivate: (path: number[]) => options.onActivateTable(path),
       })
     : Column([
         TextField(options.dbPath, {
