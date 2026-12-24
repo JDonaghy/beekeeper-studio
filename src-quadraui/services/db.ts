@@ -11,7 +11,17 @@
 // - this file imports nothing, so a browser build can include it.
 
 /** What to connect to. One variant per driver; add drivers here. */
-export type ConnectionSpec = { client: "sqlite"; path: string };
+export type ConnectionSpec =
+  | { client: "sqlite"; path: string }
+  | {
+      client: "postgresql";
+      host: string;
+      port: number;
+      user: string;
+      password: string;
+      database: string;
+      ssl?: boolean;
+    };
 
 /** A single value in a result row, already in wire-safe form. */
 export type CellValue = string | number | boolean | null;

@@ -17,6 +17,17 @@ import type {
 
 require("../studio-runtime.ts");
 
+// `PostgresClient` pulls in `@/lib/db/authentication/azure.ts`, which
+// unconditionally imports a `typeorm`-decorated entity
+// (`@/common/appdb/models/token_cache.ts`). `tsx`'s decorator transform only
+// renders those as the legacy, `experimentalDecorators`-style decorators
+// `typeorm` expects when `TSX_TSCONFIG_PATH` points at a tsconfig that sets
+// that flag — `package.json`'s `test`/`start` scripts set it to
+// `apps/studio/tsconfig.json`, which does (via its own `extends` chain).
+// Without it `tsx` renders the new, non-`typeorm`-compatible decorator
+// semantics for every file in the process, not just this one, and the first
+// `postgresql.ts` import crashes deep inside `typeorm`.
+
 /** Minimal `IDbConnectionServer`/`IDbConnectionDatabase` shape that
  * `SqliteClient` and `BasicDatabaseClient` read: `server.config.client`,
  * `server.config.readOnlyMode`, `server.config.options.createDatabaseFile`,
@@ -32,7 +43,46 @@ async function makeSqliteClient(dbPath: string) {
   return new SqliteClient(server, database);
 }
 
-/** Converts a driver value to the wire-safe form the interface promises. */
+/** Minimal `IDbConnectionServer`/`IDbConnectionDatabase` shape that
+ * `PostgresClient` and its `PsqlConnector` read: `server.config.client`,
+ * `.host`, `.port`, `.user`, `.password`, `.ssl`, `.readOnlyMode`,
+ * `.socketPathEnabled` (left `false`, no `.sshTunnel`/`.iamAuthOptions`/
+ * `.azureAuthOptions`, so the connector takes its plain TCP path), and
+ * `database.database`/`.connecting`/`.connected`. */
+async function makePostgresClient(spec: Extract<ConnectionSpec, { client: "postgresql" }>) {
+  const { PostgresClient } = await import("@/lib/db/clients/postgresql.ts");
+  const server = {
+    config: {
+      client: "postgresql",
+      host: spec.host,
+      port: spec.port,
+      user: spec.user,
+      password: spec.password,
+      ssl: spec.ssl ?? false,
+      readOnlyMode: false,
+      socketPathEnabled: false,
+    },
+    db: {},
+  };
+  const database = { database: spec.database, connecting: false, connected: false };
+  return new PostgresClient(server, database);
+}
+
+/** Converts a driver value to the wire-safe form the interface promises.
+ *
+ * Postgres values that aren't already JSON data:
+ * - `numeric`/`int8` arrive pre-stringified by `pg`'s own type parsers
+ *   (avoiding precision loss past 2^53), so the `string` branch below
+ *   passes them through unchanged;
+ * - `json`/`jsonb` arrive as parsed objects/arrays; the fallback branch
+ *   re-stringifies them to JSON text;
+ * - arrays (`int[]`, `text[]`, ...) arrive as JS arrays, which the same
+ *   fallback branch stringifies the same way;
+ * - `date`/`timestamp`/`timestamptz` arrive as text, not a JS `Date`
+ *   (`postgresql.ts` overrides `pg`'s default parser for exactly this
+ *   reason), so they also pass through the `string` branch unchanged;
+ * - `bytea` arrives as a `Buffer`, which `instanceof Uint8Array` below
+ *   catches the same way as SQLite's `blob`. */
 function toCell(value: unknown): CellValue {
   if (value === null || value === undefined) return null;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
@@ -51,10 +101,16 @@ function toQueryResult(result: DriverResult): QueryResult {
 }
 
 /** The slice of `SqliteClient`/`BasicDatabaseClient` schema methods that back
- * `DbSession.listTables`/`listColumns`/`selectTop`. */
+ * `DbSession.listTables`/`listColumns`/`selectTop`.
+ *
+ * `listTables`/`listViews` take an explicit `null` filter, not an omitted
+ * argument: `PostgresClient.listViews` defaults its parameter to
+ * `{ schema: 'public' }` when the caller passes nothing, which would hide
+ * every other schema. `SqliteClient` ignores the argument either way, and
+ * its rows never carry a `schema`. */
 interface SchemaClient {
-  listTables(): Promise<{ name: string }[]>;
-  listViews(): Promise<{ name: string }[]>;
+  listTables(filter: null): Promise<{ name: string; schema?: string }[]>;
+  listViews(filter: null): Promise<{ name: string; schema?: string }[]>;
   listTableColumns(table: string, schema?: string): Promise<{ columnName: string; dataType: string; nullable: boolean }[]>;
   getPrimaryKeys(table: string, schema?: string): Promise<{ columnName: string }[]>;
   getTableLength(table: string, schema?: string): Promise<number>;
@@ -69,10 +125,10 @@ interface SchemaClient {
 }
 
 async function listTables(client: SchemaClient): Promise<TableInfo[]> {
-  const [tables, views] = await Promise.all([client.listTables(), client.listViews()]);
+  const [tables, views] = await Promise.all([client.listTables(null), client.listViews(null)]);
   return [
-    ...tables.map((t) => ({ name: toCell(t.name) as string, schema: null, kind: "table" as const })),
-    ...views.map((v) => ({ name: toCell(v.name) as string, schema: null, kind: "view" as const })),
+    ...tables.map((t) => ({ name: toCell(t.name) as string, schema: toCell(t.schema ?? null) as string | null, kind: "table" as const })),
+    ...views.map((v) => ({ name: toCell(v.name) as string, schema: toCell(v.schema ?? null) as string | null, kind: "view" as const })),
   ];
 }
 
@@ -103,13 +159,16 @@ async function selectTop(
   ]);
   const columns = page.fields.map((f) => f.name);
   const rows = page.result.map((row) => columns.map((c) => toCell(row[c])));
-  return { columns, rows, rowCount: rows.length, totalRows };
+  // Postgres' `COUNT(*)` is a bigint, which the driver renders as a string;
+  // row counts stay well inside `Number`'s safe range, so this keeps the
+  // field a plain `number` as the interface promises.
+  return { columns, rows, rowCount: rows.length, totalRows: Number(totalRows) };
 }
 
 function createLocalDbService(): DbService {
   return {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
-      const client = await makeSqliteClient(spec.path);
+      const client = spec.client === "sqlite" ? await makeSqliteClient(spec.path) : await makePostgresClient(spec);
       await client.connect();
       return {
         async query(sql: string) {
