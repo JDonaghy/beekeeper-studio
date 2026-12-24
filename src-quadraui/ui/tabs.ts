@@ -62,6 +62,7 @@ function createTableTab(id: string, tableName: string, schema: string | null): T
     lastLimit: INITIAL_TABLE_PAGE_SIZE,
     sortSeq: 0,
     loading: false,
+    loadSeq: 0,
   };
 }
 

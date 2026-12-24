@@ -110,3 +110,76 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     h.close();
   }
 });
+
+test("a late reply to a superseded table-page request is dropped instead of overwriting a newer one", async () => {
+  // A fake `selectTop` that never resolves on its own -- the test decides
+  // exactly when and in what order each call's promise settles, so it can
+  // reproduce a reply arriving after a newer request has already
+  // superseded it.
+  const resolvers: Array<(result: { columns: string[]; rows: string[][]; rowCount: number; totalRows: number }) => void> = [];
+  const calls: { offset: number; orderBy?: unknown }[] = [];
+  const db = {
+    async connect() {
+      return {
+        async listTables() {
+          return [{ name: "big", schema: null, kind: "table" }];
+        },
+        async listColumns() {
+          return [{ name: "x", dataType: "integer", nullable: false, primaryKey: true }];
+        },
+        selectTop(_table: string, options: { offset: number; limit: number; orderBy?: unknown }) {
+          calls.push({ offset: options.offset, orderBy: options.orderBy });
+          return new Promise((resolve) => resolvers.push(resolve));
+        },
+        async close() {},
+      };
+    },
+  };
+
+  const bq = new BeekeeperQuadraui(100, 45, db) as unknown as {
+    app: { step: () => void };
+    dbPath: string;
+    tabs: { id: string; rows: string[][]; rowCount: number | null }[];
+    activeTabIndex: number;
+    _openTableTab: (path: number[]) => Promise<void> | void;
+    _onTableSort: (tabId: string, col: number, ascending: boolean) => Promise<void> | void;
+  };
+  const h = harness(bq.app);
+  try {
+    bq.dbPath = "mem";
+    h.clickText("Connect");
+    await (bq as unknown as { app: { drain: (ms: number) => Promise<boolean> } }).app.drain(5000);
+    h.refresh();
+
+    // Opens the table (the initial, unsorted offset-0 request) but leaves
+    // it pending -- this is the slow-DB case from the review: a header
+    // click races a first page that hasn't come back yet.
+    const openPromise = bq._openTableTab([0]);
+    assert.equal(calls.length, 1, "the initial unsorted page was requested");
+    const tableTab = bq.tabs[bq.activeTabIndex];
+
+    const sortPromise = bq._onTableSort(tableTab.id, 0, true);
+    assert.equal(calls.length, 2, "the sort re-issued its own offset-0 request");
+
+    // The sorted (second, newer) request resolves first; the stale
+    // unsorted (first, now-superseded) request resolves after it -- the
+    // worst-case ordering the review called out.
+    resolvers[1]({ columns: ["x"], rows: [["sorted0"]], rowCount: 1, totalRows: 1 });
+    await sortPromise;
+    bq.app.step();
+    h.refresh();
+    assert.deepEqual(tableTab.rows, [["sorted0"]], "the sorted reply applied");
+    h.assertText("sorted0");
+
+    resolvers[0]({ columns: ["x"], rows: [["unsorted0"]], rowCount: 2, totalRows: 2 });
+    await openPromise;
+    bq.app.step();
+    h.refresh();
+
+    assert.deepEqual(tableTab.rows, [["sorted0"]], "the stale unsorted reply must not overwrite the sorted one");
+    assert.equal(tableTab.rowCount, 1, "the stale reply's row count must not apply either");
+    h.assertNotText("unsorted0");
+  } finally {
+    h.close();
+  }
+});

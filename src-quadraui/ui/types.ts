@@ -52,6 +52,15 @@ export interface TableTab {
    */
   sortSeq: number;
   loading: boolean;
+  /**
+   * Bumped by the caller just before every `selectTop` request and
+   * captured in that call's own closure. `_loadTablePage` drops a response
+   * or error whose captured value no longer matches this field, so a late
+   * reply to a superseded request (an in-flight unsorted page losing a
+   * race to a sort, or two scroll pages landing out of order) can't
+   * overwrite the newer one.
+   */
+  loadSeq: number;
 }
 
 export type Tab = QueryTab | TableTab;

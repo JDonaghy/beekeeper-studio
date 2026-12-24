@@ -14,7 +14,7 @@
 
 import type { CellValue, ColumnInfo, DbService, DbSession, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
-import type { Tab, TableTab } from "./ui/types.ts";
+import type { QueryTab, Tab, TableTab } from "./ui/types.ts";
 
 const { App, Column, keyName, Split } = require("@quadraui/node/app");
 const { renderSidebar } = require("./ui/sidebar.ts");
@@ -134,7 +134,19 @@ class BeekeeperQuadraui {
     return this._loadTablePage(tab, 0, tab.lastLimit);
   }
 
-  /** Fetches rows `offset..offset+limit` of `tab`'s table and replaces its loaded window with that page. */
+  /**
+   * Fetches rows `offset..offset+limit` of `tab`'s table and replaces its
+   * loaded window with that page.
+   *
+   * Nothing serialises these calls -- a header click can fire a new
+   * request while an older one (say, the initial unsorted page) is still
+   * in flight, and network/driver timing gives no guarantee the older one
+   * resolves first. `tab.loadSeq` is bumped before the request goes out
+   * and captured here as `seq`; the `.then`/`.catch` below only apply a
+   * reply if `tab.loadSeq` still equals `seq`, i.e. nothing newer has
+   * started since. A stale reply is silently dropped instead of
+   * overwriting the current page.
+   */
   private _loadTablePage(tab: TableTab, offset: number, limit: number): Promise<void> {
     if (!this.session) return Promise.resolve();
     const orderBy: OrderByClause[] | undefined =
@@ -143,9 +155,12 @@ class BeekeeperQuadraui {
         : undefined;
     tab.loading = true;
     tab.lastLimit = limit;
+    tab.loadSeq += 1;
+    const seq = tab.loadSeq;
     return this.session
       .selectTop(tab.tableName, { offset, limit, orderBy, schema: tab.schema })
       .then((result) => {
+        if (tab.loadSeq !== seq) return;
         tab.columns = result.columns;
         tab.rows = result.rows as CellValue[][];
         tab.windowStart = offset;
@@ -153,6 +168,7 @@ class BeekeeperQuadraui {
         tab.loading = false;
       })
       .catch((err: Error) => {
+        if (tab.loadSeq !== seq) return;
         tab.loading = false;
         this.status = `Load failed: ${err.message}`;
       });
@@ -236,14 +252,15 @@ class BeekeeperQuadraui {
   private _onEditorKey(event: unknown): boolean | void {
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;
-    const index = this.tabs.findIndex((tab) => `${tab.id}:editor` === focusedId);
+    const index = this.tabs.findIndex((tab) => tab.kind === "query" && `${tab.id}:editor` === focusedId);
     if (index === -1) return;
+    const tab = this.tabs[index] as QueryTab;
     const keyPressed = (event as { KeyPressed?: { modifiers?: { ctrl?: boolean } } }).KeyPressed;
     if (keyPressed?.modifiers?.ctrl && keyName(event) === "Enter") {
       this._runTab(index);
       return true;
     }
-    this.tabs[index].doc.handleKey(event);
+    tab.doc.handleKey(event);
     return true;
   }
 
