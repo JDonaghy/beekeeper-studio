@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "description": "Milestone 1: quadraui UI shell for beekeeper-studio, connect+query+grid against SQLite only.",
   "dependencies": {
-    "@quadraui/node": "^0.23.0"
+    "@quadraui/node": "^0.24.0"
   },
   "devDependencies": {
     "tsx": "^4.23.15"
