@@ -1,11 +1,9 @@
 // The main area: one `Tabs` strip, each tab a SQL `CodeEditor` above a
-// results `Table` in a vertical `Split`. A "+" button (left of the strip,
-// since `TabsOptions` has no callback for the `ButtonClicked` a
-// `rightSegments` entry's own wire event supports -- see the
-// BLOCKED_ON_UPSTREAM note in this fork's issue tracker -- opens a fresh
-// tab; a per-tab Run button and Ctrl+Enter (wired in main.ts's own
-// `onEvent`, since a `CodeEditor` keystroke isn't dispatched the way a
-// `Tree`/`List` row is) both run that tab's own editor text.
+// results `Table` in a vertical `Split`. A "+" segment at the right end of
+// the strip opens a fresh tab, as in the Electron app. A per-tab Run button
+// and Ctrl+Enter (wired in main.ts's own `onEvent`, since a `CodeEditor`
+// keystroke isn't dispatched the way a `Tree`/`List` row is) both run that
+// tab's own editor text.
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
 // height when its own `size` is omitted, the same as the sibling it sits
@@ -19,6 +17,8 @@ import type { QueryTab } from "./types.ts";
 
 const { Button, Column, CodeEditor, Document, Row, Split, Tab, Table, Tabs } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
+
+const NEW_TAB_ID = "tabs:new";
 
 /**
  * A fresh tab: its own editor session (SQL-highlighted, VS-Code keymap) and
@@ -73,10 +73,16 @@ function renderTabsArea(tabs: QueryTab[], activeIndex: number, handlers: TabsAre
   const tabSpecs = tabs.map((tab, i) =>
     Tab(renderTabContent(tab, () => handlers.onRun(i)), { title: tab.title, id: tab.id }),
   );
-  return Column([
-    Row([Button("+", { id: "tabs:new", onClick: handlers.onNewTab })], { size: "content" }),
-    Tabs(tabSpecs, { id: "tabs", activeIndex, onActivate: handlers.onActivate, size: "EqualShare" }),
-  ]);
+  return Tabs(tabSpecs, {
+    id: "tabs",
+    activeIndex,
+    onActivate: handlers.onActivate,
+    rightSegments: [{ id: NEW_TAB_ID, text: " + ", width_cells: 3 }],
+    onButtonClick: (id: string) => {
+      if (id === NEW_TAB_ID) handlers.onNewTab();
+    },
+    size: "EqualShare",
+  });
 }
 
 module.exports = { createQueryTab, renderTabsArea };
