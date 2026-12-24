@@ -2,7 +2,7 @@
   "name": "beekeeper-quadraui",
   "private": true,
   "version": "0.0.1",
-  "description": "Milestone 1: quadraui UI shell for beekeeper-studio, connect+query+grid against SQLite only.",
+  "description": "Milestone 1: quadraui UI shell for beekeeper-studio, connect+query+grid against SQLite and PostgreSQL.",
   "dependencies": {
     "@quadraui/node": "^0.24.0"
   },
@@ -10,7 +10,7 @@
     "tsx": "^4.23.15"
   },
   "scripts": {
-    "start": "tsx main.ts",
-    "test": "tsx --test tests/*.test.ts"
+    "start": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx main.ts",
+    "test": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx --test tests/*.test.ts"
   }
 }
