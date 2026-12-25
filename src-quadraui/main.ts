@@ -1,23 +1,30 @@
-// Beekeeper's main workspace, built from @quadraui/node widgets: a left
-// sidebar (the connected database's tables/views, M1's connect field
-// before a connection), a main area of query tabs (a SQL CodeEditor over
-// a results Table, Ctrl+Enter or Run to execute), a status bar
+// Beekeeper's main workspace, built from @quadraui/node widgets: a
+// connection screen (saved connections, a per-driver form) up front, then
+// -- once a connection succeeds -- a left sidebar (the connected
+// database's tables/views), a main area of query tabs (a SQL CodeEditor
+// over a results Table, Ctrl+Enter or Run to execute), a status bar
 // (connection/error text, row count, query time) and a menu bar (just
 // the entries that already work: New Tab, Run, Quit).
 //
 // The UI reaches the database only through a `DbService`
-// (`services/db.ts`). `node main.ts` uses the in-process implementation
-// over the studio's real `SqliteClient` (`services/local-db.ts`); tests and
-// a future remote build pass their own.
+// (`services/db.ts`) and saved connections only through a
+// `ConnectionStore` (`services/connection-store.ts`). `node main.ts` uses
+// the in-process implementations over the studio's real `SqliteClient`/
+// `SavedConnection` (`services/local-db.ts`, `services/local-connection-
+// store.ts`); tests and a future remote build pass their own.
 //
 //     tsx main.ts [--tui|--native]
 
 import type { CellValue, ColumnInfo, DbService, DbSession, OrderByClause, TableInfo } from "./services/db.ts";
+import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
+import type { ConnectionFormState } from "./ui/connections.ts";
 import type { QueryTab, Tab, TableTab } from "./ui/types.ts";
 
 const { App, Column, keyName, Split } = require("@quadraui/node/app");
 const { renderSidebar } = require("./ui/sidebar.ts");
+const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
+const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, renderTabsArea } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
@@ -32,11 +39,19 @@ class BeekeeperQuadraui {
   app: InstanceType<typeof App>;
   native: ReturnType<typeof createNativeServices>;
 
-  dbPath = "";
   status = "Not connected";
 
   db: DbService;
+  connectionStore: ConnectionStore;
   session: DbSession | null = null;
+
+  /** `"connections"` until a connect succeeds, then `"workspace"` for the rest of the process -- there is no disconnect button yet. */
+  screen: "connections" | "workspace" = "connections";
+  connections: ConnectionSummary[] = [];
+  selectedConnectionIndex: number | null = null;
+  form: ConnectionFormState = blankForm();
+  /** Resolves once the initial saved-connections list has loaded -- tests await this before driving the connections screen. */
+  ready: Promise<void>;
 
   tables: TableInfo[] = [];
   expandedTables: Set<number> = new Set();
@@ -51,32 +66,127 @@ class BeekeeperQuadraui {
   // menu bar, sidebar/tabs and status bar stacked at once -- too short and
   // the engine's own layout squeezes rows into each other, so a click at a
   // button's reported position lands on the pane behind it instead.
-  constructor(width = 100, height = 40, db?: DbService) {
+  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
+    this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
     this.app = new App(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
     });
-    this.native = createNativeServices(this.app.qui);
+    this.native = createNativeServices(this.app.qui, this.app.actions);
     this._newTab();
+    this.ready = this._loadConnections();
   }
 
-  // Both return their promise so the handlers that call them do too:
-  // @quadraui/node awaits a promise returned from an `on*` callback and
-  // re-renders when it settles, and `App.drain()` (used by the tests)
+  // Most of these return their promise so the handlers that call them do
+  // too: @quadraui/node awaits a promise returned from an `on*` callback
+  // and re-renders when it settles, and `App.drain()` (used by the tests)
   // waits on exactly those promises.
-  private _connect(): Promise<void> {
+
+  private _loadConnections(): Promise<void> {
+    return this.connectionStore
+      .list()
+      .then((connections) => {
+        this.connections = connections;
+      })
+      .catch((err: Error) => {
+        this.status = `Loading connections failed: ${err.message}`;
+      });
+  }
+
+  /** Builds the field set `ConnectionStore.save`/`toConnectionSpec` want out of the form's own always-every-driver-field state. */
+  private _formToInput(): ConnectionInput {
+    const driver = DRIVERS[this.form.driverIdx];
+    if (driver === "sqlite") {
+      return { name: this.form.name, driver, rememberPassword: this.form.rememberPassword, path: this.form.path };
+    }
+    return {
+      name: this.form.name,
+      driver,
+      rememberPassword: this.form.rememberPassword,
+      host: this.form.host,
+      port: Number(this.form.port) || undefined,
+      user: this.form.user,
+      database: this.form.database,
+      ssl: this.form.ssl,
+      password: this.form.password,
+    };
+  }
+
+  private _recordToForm(record: ConnectionRecord): ConnectionFormState {
+    return {
+      id: record.id,
+      name: record.name,
+      driverIdx: Math.max(DRIVERS.indexOf(record.driver), 0),
+      path: record.path ?? "",
+      host: record.host ?? "localhost",
+      port: record.port != null ? String(record.port) : "5432",
+      user: record.user ?? "",
+      password: record.password ?? "",
+      database: record.database ?? "",
+      ssl: record.ssl ?? false,
+      rememberPassword: record.rememberPassword,
+    };
+  }
+
+  private _onFieldChange(patch: Partial<ConnectionFormState>): void {
+    Object.assign(this.form, patch);
+  }
+
+  private _onSelectConnection(idx: number): Promise<void> | void {
+    const summary = this.connections[idx];
+    if (!summary) return;
+    this.selectedConnectionIndex = idx;
+    return this.connectionStore.get(summary.id).then((record) => {
+      if (record) this.form = this._recordToForm(record);
+    });
+  }
+
+  private _onNewConnection(): void {
+    this.selectedConnectionIndex = null;
+    this.form = blankForm();
+  }
+
+  private _onSaveConnection(): Promise<void> {
+    return this.connectionStore
+      .save({ ...this._formToInput(), id: this.form.id ?? undefined })
+      .then((record) => {
+        this.form = this._recordToForm(record);
+        this.status = `Saved ${record.name}`;
+        return this._loadConnections();
+      })
+      .then(() => {
+        this.selectedConnectionIndex = this.connections.findIndex((c) => c.id === this.form.id);
+      })
+      .catch((err: Error) => {
+        this.status = `Save failed: ${err.message}`;
+      });
+  }
+
+  private _onRemoveConnection(): Promise<void> | void {
+    if (this.form.id === null) return;
+    return this.connectionStore
+      .remove(this.form.id)
+      .then(() => this._loadConnections())
+      .then(() => {
+        this.form = blankForm();
+        this.selectedConnectionIndex = null;
+        this.status = "Removed";
+      })
+      .catch((err: Error) => {
+        this.status = `Remove failed: ${err.message}`;
+      });
+  }
+
+  private _onConnectClick(): Promise<void> {
     this.status = "Connecting...";
-    const previous = this.session;
-    this.session = null;
-    this.tables = [];
-    this.expandedTables.clear();
-    this.columnsByTable.clear();
-    return (previous ? previous.close().catch(() => {}) : Promise.resolve())
-      .then(() => this.db.connect({ client: "sqlite", path: this.dbPath }))
+    const spec = toConnectionSpec({ id: this.form.id ?? 0, ...this._formToInput() });
+    return this.db
+      .connect(spec)
       .then((session) => {
         this.session = session;
-        this.status = `Connected: ${this.dbPath}`;
+        this.screen = "workspace";
+        this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
         return session
           .listTables()
           .then((tables) => {
@@ -89,6 +199,26 @@ class BeekeeperQuadraui {
       .catch((err: Error) => {
         this.status = `Connect failed: ${err.message}`;
       });
+  }
+
+  private _onTestConnection(): Promise<void> {
+    this.status = "Testing...";
+    const spec = toConnectionSpec({ id: this.form.id ?? 0, ...this._formToInput() });
+    return this.db
+      .connect(spec)
+      .then((session) => session.close().catch(() => {}))
+      .then(() => {
+        this.status = "Test OK";
+      })
+      .catch((err: Error) => {
+        this.status = `Test failed: ${err.message}`;
+      });
+  }
+
+  private _onBrowse(): Promise<void> {
+    return this.native.showFileOpenDialog({ title: "Choose SQLite database" }).then((path) => {
+      if (path) this.form.path = path;
+    });
   }
 
   private _toggleTable(path: number[]): Promise<void> | void {
@@ -266,11 +396,24 @@ class BeekeeperQuadraui {
   }
 
   private _view() {
+    if (this.screen === "connections") {
+      return renderConnectionsScreen({
+        connections: this.connections,
+        selectedIndex: this.selectedConnectionIndex,
+        form: this.form,
+        status: this.status,
+        onSelect: (idx: number) => this._onSelectConnection(idx),
+        onFieldChange: (patch: Partial<ConnectionFormState>) => this._onFieldChange(patch),
+        onBrowse: () => this._onBrowse(),
+        onNew: () => this._onNewConnection(),
+        onSave: () => this._onSaveConnection(),
+        onRemove: () => this._onRemoveConnection(),
+        onConnect: () => this._onConnectClick(),
+        onTest: () => this._onTestConnection(),
+      });
+    }
+
     const sidebar = renderSidebar({
-      connected: this.session !== null,
-      dbPath: this.dbPath,
-      onPathChange: (v: string) => (this.dbPath = v),
-      onConnect: () => this._connect(),
       tables: this.tables,
       expandedTables: this.expandedTables,
       columnsByTable: this.columnsByTable,
