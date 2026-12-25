@@ -21,6 +21,12 @@ import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
 import type { QueryTab, Tab, TableTab } from "./ui/types.ts";
 
+// Before anything that can load the studio's logger: see console-to-file.ts.
+if (process.argv.includes("--tui")) {
+  const { redirectConsoleToFile, tuiLogPath } = require("./console-to-file.ts");
+  redirectConsoleToFile(tuiLogPath());
+}
+
 const { App, Column, keyName, Split } = require("@quadraui/node/app");
 const { renderSidebar } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
