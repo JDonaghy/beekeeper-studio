@@ -1,22 +1,26 @@
-// Milestone 1 slice of the quadraui NativePlugin prototype
-// (scratchpad/quadraui-native-plugin.prototype.ts from the earlier scoping
-// pass). Only clipboard is wired here — file dialogs are deliberately out
-// of scope for M1:
-//
-//   quadraui#3239: showFileOpenDialog/showFileSaveDialog/showFolderDialog
-//   have no QuiAppActions deferred twin, so they can't be called from
-//   inside a registered button-click handler (ReentrantCallError) the way
-//   Beekeeper's own Connect buttons would need. M1's Connect field takes a
-//   pasted path instead of a picker until that's resolved upstream.
-//
 // clipboardWriteText/clipboardReadText were verified against the real
 // compiled addon in the earlier prototyping smoke test (a genuine OS
 // clipboard round-trip, not just type-shape compatibility) — this is the
 // same mapping, trimmed to what main.ts actually uses.
+//
+// showFileOpenDialog wraps `QuiAppActions.showFileOpenDialog` (quadraui's
+// deferred-queue twin of the file-open dialog, safe to call from inside a
+// registered button-click handler -- the direct `QuiApp.showFileOpenDialog`
+// would raise `ReentrantCallError` there) in a Promise, so main.ts's Browse
+// handler can `await` it the same way it awaits a `DbService` call.
 
 interface QuiAppClipboard {
   clipboardWriteText(text: string): void;
   clipboardReadText(): string | null;
+}
+
+interface QuiAppFileDialogs {
+  showFileOpenDialog(
+    title: string | null,
+    initialDir: string | null,
+    filters: Array<[string, string[]]> | null,
+    callback: (path: unknown) => unknown,
+  ): void;
 }
 
 interface NativeServices {
@@ -24,9 +28,11 @@ interface NativeServices {
     writeText(text: string): void;
     readText(): string;
   };
+  /** Resolves with the chosen path, or `null` if the dialog was cancelled. */
+  showFileOpenDialog(options?: { title?: string; initialDir?: string; filters?: Array<[string, string[]]> }): Promise<string | null>;
 }
 
-function createNativeServices(app: QuiAppClipboard): NativeServices {
+function createNativeServices(app: QuiAppClipboard, actions: QuiAppFileDialogs): NativeServices {
   return {
     clipboard: {
       writeText(text: string): void {
@@ -38,6 +44,13 @@ function createNativeServices(app: QuiAppClipboard): NativeServices {
         // null-check.
         return app.clipboardReadText() ?? "";
       },
+    },
+    showFileOpenDialog(options = {}): Promise<string | null> {
+      return new Promise((resolve) => {
+        actions.showFileOpenDialog(options.title ?? null, options.initialDir ?? null, options.filters ?? null, (path) => {
+          resolve((path as string | null | undefined) ?? null);
+        });
+      });
     },
   };
 }

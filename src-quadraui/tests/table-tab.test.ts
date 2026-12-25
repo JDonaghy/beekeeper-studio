@@ -14,6 +14,15 @@ const { BeekeeperQuadraui } = require("../main.ts");
 
 const TOTAL_ROWS = 10_000;
 
+function fakeConnectionStore() {
+  return {
+    async list() { return []; },
+    async get() { return null; },
+    async save(input: unknown) { return { id: 1, ...(input as object) }; },
+    async remove() {},
+  };
+}
+
 /** Records every `selectTop` call (so a test can assert on offsets/orderBy and on how many pages were ever fetched) and serves `offset..offset+limit` of a deterministic `TOTAL_ROWS`-row fixture. */
 function fakeDbWithBigTable(calls: { offset: number; limit: number; orderBy?: unknown }[]) {
   return {
@@ -45,10 +54,11 @@ function fakeDbWithBigTable(calls: { offset: number; limit: number; orderBy?: un
 
 test("opening a table from the sidebar pages its rows, sorts from the header, and reuses an already-open tab", async () => {
   const calls: { offset: number; limit: number; orderBy?: unknown }[] = [];
-  const bq = new BeekeeperQuadraui(100, 45, fakeDbWithBigTable(calls));
+  const bq = new BeekeeperQuadraui(100, 45, fakeDbWithBigTable(calls), fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
     h.refresh();
@@ -156,17 +166,19 @@ test("a late reply to a superseded table-page request is dropped instead of over
     },
   };
 
-  const bq = new BeekeeperQuadraui(100, 45, db) as unknown as {
+  const bq = new BeekeeperQuadraui(100, 45, db, fakeConnectionStore()) as unknown as {
     app: { step: () => void };
-    dbPath: string;
+    ready: Promise<void>;
+    form: { path: string };
     tabs: { id: string; rows: string[][]; rowCount: number | null }[];
     activeTabIndex: number;
     _openTableTab: (path: number[]) => Promise<void> | void;
     _onTableSort: (tabId: string, col: number, ascending: boolean) => Promise<void> | void;
   };
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await (bq as unknown as { app: { drain: (ms: number) => Promise<boolean> } }).app.drain(5000);
     h.refresh();

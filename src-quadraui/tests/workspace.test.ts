@@ -9,6 +9,15 @@ const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
 const { BeekeeperQuadraui } = require("../main.ts");
 
+function fakeConnectionStore() {
+  return {
+    async list() { return []; },
+    async get() { return null; },
+    async save(input: unknown) { return { id: 1, ...(input as object) }; },
+    async remove() {},
+  };
+}
+
 function fakeDb() {
   return {
     async connect(spec: { client: string; path: string }) {
@@ -37,10 +46,11 @@ function fakeDb() {
 }
 
 test("the sidebar lists tables, and expanding one shows its columns", async () => {
-  const bq = new BeekeeperQuadraui(100, 45, fakeDb());
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
     h.refresh();
@@ -57,10 +67,11 @@ test("the sidebar lists tables, and expanding one shows its columns", async () =
 });
 
 test("running a query fills that tab's results; a second tab keeps its own text and results", async () => {
-  const bq = new BeekeeperQuadraui(100, 45, fakeDb());
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
 
@@ -95,10 +106,11 @@ test("running a query fills that tab's results; a second tab keeps its own text 
 });
 
 test("the editor and results panes each get more than a single row of height", async () => {
-  const bq = new BeekeeperQuadraui(100, 45, fakeDb());
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
 
@@ -123,16 +135,17 @@ test("the editor and results panes each get more than a single row of height", a
 });
 
 test("connect and query errors surface in the status bar", async () => {
-  const bq = new BeekeeperQuadraui(100, 45, fakeDb());
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    bq.dbPath = "missing";
+    bq.form.path = "missing";
     h.clickText("Connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText("Connect failed: no such file");
 
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
 

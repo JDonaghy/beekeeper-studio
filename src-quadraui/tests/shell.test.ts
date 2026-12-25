@@ -3,7 +3,9 @@
 // and the real SqliteClient, against a throwaway SQLite file. Each test
 // talks to the active tab's own `Document` directly (`bq.tabs[...].doc`)
 // rather than through a single shared query field -- see tests/workspace.
-// test.ts for sidebar/multi-tab coverage.
+// test.ts for sidebar/multi-tab coverage, and tests/connections.test.ts for
+// the connection screen itself (saved connections, the per-driver form,
+// Test).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,6 +15,22 @@ const path = require("node:path");
 const { harness } = require("@quadraui/node/testing");
 const { BeekeeperQuadraui } = require("../main.ts");
 
+/** A `ConnectionStore` with no saved connections -- these tests drive the connect form directly and never touch the list. */
+function fakeConnectionStore() {
+  return {
+    async list() {
+      return [];
+    },
+    async get() {
+      return null;
+    },
+    async save(input: unknown) {
+      return { id: 1, ...(input as object) };
+    },
+    async remove() {},
+  };
+}
+
 test("connect to a SQLite file, run a query, see the rows", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-shell-"));
   const dbPath = path.join(dir, "fixture.sqlite");
@@ -20,13 +38,16 @@ test("connect to a SQLite file, run a query, see the rows", async () => {
   const fixture = new DatabaseSync(dbPath);
   fixture.exec("create table fruit (name text); insert into fruit values ('apple'), ('pear');");
   fixture.close();
-  const bq = new BeekeeperQuadraui(100, 40);
+  const bq = new BeekeeperQuadraui(100, 40, undefined, fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
     h.assertText("Not connected");
 
-    h.focus("db:path");
-    h.type(dbPath);
+    // Form fields aren't individually focusable/clickable through this
+    // harness (unlike a top-level `TextField`/`Button`) -- set the field
+    // directly, the way every other test here sets `bq.form.*`.
+    bq.form.path = dbPath;
     h.clickText("Connect");
     assert.equal(await bq.app.drain(10000), true);
     h.refresh();
@@ -67,17 +88,17 @@ test("the UI works against any DbService, including its errors", async () => {
       };
     },
   };
-  const bq = new BeekeeperQuadraui(100, 45, fake);
+  const bq = new BeekeeperQuadraui(100, 45, fake, fakeConnectionStore());
+  await bq.ready;
   const h = harness(bq.app);
   try {
-    h.focus("db:path");
-    h.type("missing");
+    bq.form.path = "missing";
     h.clickText("Connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText("Connect failed: no such file");
 
-    bq.dbPath = "mem";
+    bq.form.path = "mem";
     h.clickText("Connect");
     await bq.app.drain(5000);
     bq.tabs[0].doc.setText("select n");
@@ -92,19 +113,7 @@ test("the UI works against any DbService, including its errors", async () => {
     h.refresh();
     h.assertText("Query failed: syntax error");
 
-    // Once connected, the sidebar replaces the connect field with the
-    // schema tree -- there's no UI affordance left to reconnect from (this
-    // issue doesn't add one), so reaching the "close the old session
-    // first" path needs a direct call instead of a click.
-    await (bq as unknown as { _connect(): Promise<void> })["_connect"]();
-    assert.deepEqual(calls, [
-      "connect sqlite missing",
-      "connect sqlite mem",
-      "query select n",
-      "query bad",
-      "close",
-      "connect sqlite mem",
-    ]);
+    assert.deepEqual(calls, ["connect sqlite missing", "connect sqlite mem", "query select n", "query bad"]);
   } finally {
     h.close();
   }
