@@ -1,7 +1,11 @@
 // In-process `ConnectionStore` over the studio's own GPL app database
-// (TypeORM + the `SavedConnection` entity), unmodified -- the same app db
-// the Electron build keeps saved connections in, opened and migrated the
-// same way (`common/appdb/Connection`, `migration/index`).
+// (TypeORM + the `SavedConnection` entity), unmodified -- opened and
+// migrated the same way (`common/appdb/Connection`, `migration/index`) as
+// the Electron build, and (see `resolveDefaultDbPath` below) at the same
+// real per-user path by default, though not literally the Electron build's
+// own db file: this shell runs outside Electron, so there's no shared
+// `userData` directory to point at -- the shim's own convention
+// (`electron-shim.ts`) stands in for it.
 
 import type { ConnectionDriver, ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./connection-store.ts";
 
@@ -30,17 +34,26 @@ let _appDb: { dbPath: string; ready: Promise<InstanceType<typeof import("@/commo
 async function ensureAppDb(dbPath: string) {
   if (_appDb && _appDb.dbPath === dbPath) return _appDb.ready;
   if (_appDb) await closeAppDb();
-  const ready = (async () => {
-    const Connection = (await import("@/common/appdb/Connection")).default;
-    const Migration = (await import("@/migration/index")).default;
-    const connection = new Connection(dbPath);
-    await connection.connect();
-    await new Migration(connection, process.env.NODE_ENV).run();
-    return connection;
+  // `entry` (not the module-level `_appDb`) is what the `catch` clears --
+  // if a *later* call already replaced `_appDb` with a different path's
+  // entry by the time this one rejects, that newer entry must survive.
+  const entry: { dbPath: string; ready: Promise<InstanceType<typeof import("@/common/appdb/Connection").default>> } = { dbPath, ready: null as unknown as Promise<never> };
+  entry.ready = (async () => {
+    try {
+      const Connection = (await import("@/common/appdb/Connection")).default;
+      const Migration = (await import("@/migration/index")).default;
+      const connection = new Connection(dbPath);
+      await connection.connect();
+      await new Migration(connection, process.env.NODE_ENV).run();
+      return connection;
+    } catch (err) {
+      if (_appDb === entry) _appDb = null;
+      throw err;
+    }
   })();
-  _appDb = { dbPath, ready };
-  await ready;
-  return ready;
+  _appDb = entry;
+  await entry.ready;
+  return entry.ready;
 }
 
 /** Closes the currently-open appdb, if any. Exported for test teardown -- the real app never calls this; its one appdb stays open for the process lifetime. */
@@ -108,10 +121,55 @@ function applyInput(row: SavedConnectionRow, input: ConnectionInput): void {
   }
 }
 
-/** `dbPath` defaults to the same path the Electron build resolves (`platformInfo.appDbPath`); tests pass a temp file. */
+/**
+ * The real per-user data directory, resolved the same way the Electron
+ * build's `e.app.getPath("userData")` would be -- via the shim that stands
+ * in for it here (`electron-shim.ts`), not a literal of that convention,
+ * so there's one place that knows it.
+ */
+function realUserDataDir(): string {
+  return require("electron").app.getPath("userData");
+}
+
+/**
+ * The default `dbPath` (and, as a side effect, encryption-key location)
+ * this store falls back to when nothing explicit is given -- `main.ts`
+ * calls `createLocalConnectionStore()` bare.
+ *
+ * `mainPlatformInfo()` only resolves `userDirectory`/`appDbPath` through
+ * `e.app.getPath("userData")` (a real per-user directory) when `testMode`
+ * is false. `studio-runtime.ts` forces `TEST_MODE=1` on every process that
+ * loads this file -- including a plain `tsx main.ts` run -- for an
+ * unrelated reason (it's also what points `resolveConfigDir()` at this
+ * repo's own config files instead of the bundled Electron build's), so
+ * `platformInfo.appDbPath` always comes back cwd-relative (`./tmp/app.db`)
+ * here, never the real path; a different cwd means a different "saved
+ * connections" list, and `common/encryption_key.ts` writes its key next to
+ * it in the same throwaway `./tmp`.
+ *
+ * Patch the mutable `platformInfo` singleton with the real directory
+ * instead, before anything reads it -- in particular `encryption_key.ts`,
+ * which reads `platformInfo.userDirectory` once, at its own module-load
+ * time. `model()` is the first place in this file, and (for a plain `tsx
+ * main.ts` run, where the connections list loads before any DB connect
+ * that would pull in `encryption_key.ts` via `azure.ts`/`token_cache.ts`)
+ * in the whole process, that touches an appdb or platform_info module, so
+ * this always lands first.
+ */
+export async function resolveDefaultDbPath(): Promise<string> {
+  const platformInfo = (await import("@/common/platform_info")).default;
+  if (platformInfo.testMode) {
+    const realUserDirectory = realUserDataDir();
+    platformInfo.userDirectory = realUserDirectory;
+    platformInfo.appDbPath = path.join(realUserDirectory, "app.db");
+  }
+  return platformInfo.appDbPath;
+}
+
+/** `dbPath` defaults to the real per-user app db (`resolveDefaultDbPath`); tests pass a temp file or `:memory:`. */
 export function createLocalConnectionStore(dbPath?: string): ConnectionStore {
   async function model() {
-    const resolvedPath = dbPath ?? (await import("@/common/platform_info")).default.appDbPath;
+    const resolvedPath = dbPath ?? (await resolveDefaultDbPath());
     await ensureAppDb(resolvedPath);
     return (await import("@/common/appdb/models/saved_connection")).SavedConnection;
   }

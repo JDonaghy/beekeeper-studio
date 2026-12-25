@@ -14,7 +14,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createLocalConnectionStore, closeAppDb } = require("../services/local-connection-store.ts");
+const os = require("node:os");
+const path = require("node:path");
+const { createLocalConnectionStore, closeAppDb, resolveDefaultDbPath } = require("../services/local-connection-store.ts");
 
 test("list is empty before anything is saved", async () => {
   const store = createLocalConnectionStore(":memory:");
@@ -105,4 +107,18 @@ test("saving without a name rejects", async () => {
   } finally {
     await closeAppDb();
   }
+});
+
+// Doesn't call `createLocalConnectionStore()` with no `dbPath` -- that
+// would actually open (and migrate) the real per-user appdb this resolves
+// to, on whatever machine runs the test. `resolveDefaultDbPath` itself only
+// computes the path and patches `platformInfo`; it never touches disk.
+test("the default db path is a real per-user path, not the cwd-relative ./tmp one TEST_MODE would otherwise give", async () => {
+  const resolved = await resolveDefaultDbPath();
+  assert.equal(resolved, path.join(os.homedir(), ".beekeeper-quadraui", "userData", "app.db"));
+  assert.ok(path.isAbsolute(resolved), "resolved path must not be cwd-relative");
+
+  const platformInfo = (await import("@/common/platform_info")).default;
+  assert.equal(platformInfo.appDbPath, resolved);
+  assert.equal(platformInfo.userDirectory, path.join(os.homedir(), ".beekeeper-quadraui", "userData"));
 });
