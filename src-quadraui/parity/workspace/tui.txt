@@ -1,0 +1,40 @@
+ File  Query                                                                                        
+▾ customers             │Query 1×                                                                 + 
+    id (INTEGER) PK     │                                                                           
+    name (TEXT)         │                                                                           
+    email (TEXT)        │[ Run ]                                                                    
+    created_at (TEXT)   │1 select * from customers                                                  
+▸ orders                │                                                                           
+▸ recent_orders (view)  │                                                                           
+                        │                                                                           
+                        │                                                                           
+                        │                                                                           
+                        │───────────────────────────────────────────────────────────────────────────
+                        │id                │name              │email            │created_at         
+                        │1                 │Ada Lovelace      │ada@example.com  │2026-01-12         
+                        │2                 │Alan Turing       │alan@example.com │2026-02-03         
+                        │3                 │Grace Hopper      │grace@example.com│2026-02-20         
+                        │4                 │Katherine Johnson │katherine@exampl…│2026-03-01         
+                        │5                 │Margaret Hamilton │margaret@example…│2026-03-14         
+                        │                                                                           
+                        │                                                                           
+                        │                                                                           
+Query OK                                                                                5 row(s)4 ms
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    

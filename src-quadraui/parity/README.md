@@ -74,6 +74,10 @@ through `@quadraui/node/testing`'s `harness` (the same one `tests/
 shell.test.ts` uses), and writes `harness.screen()`'s text frame. No
 display, process spawn, or pixel tuning involved -- the one capture here
 that can't go stale the way the native driver's hardcoded coordinates can.
+It runs in-process, so there's no child to point `HOME` at a temp
+directory the way the other two drivers do -- instead it constructs the
+shell with a throwaway in-memory connection store, pre-seeded with the
+same "Parity Fixture" row, and never opens a real app db at all.
 
 ## Known differences that aren't bugs
 
