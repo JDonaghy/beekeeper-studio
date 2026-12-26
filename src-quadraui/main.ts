@@ -69,6 +69,8 @@ class BeekeeperQuadraui {
   screen: "connections" | "workspace" = "connections";
   connections: ConnectionSummary[] = [];
   selectedConnectionIndex: number | null = null;
+  /** Saved connections connected to successfully this session, most recent first -- `ui/connections.ts`'s own Recent list. Session-only: there's no persisted "used connections" store yet. */
+  recentConnections: ConnectionSummary[] = [];
   form: ConnectionFormState = blankForm();
   /** Resolves once the initial saved-connections list has loaded -- tests await this before driving the connections screen. */
   ready: Promise<void>;
@@ -188,6 +190,21 @@ class BeekeeperQuadraui {
     });
   }
 
+  /** A click on `ui/connections.ts`'s Recent list -- re-selects the matching saved row, if it's still there (recent entries carry a saved connection's own id, see `_onConnectClick`). */
+  private _onSelectRecent(idx: number): Promise<void> | void {
+    const recent = this.recentConnections[idx];
+    if (!recent) return;
+    const savedIdx = this.connections.findIndex((c) => c.id === recent.id);
+    if (savedIdx === -1) return;
+    return this._onSelectConnection(savedIdx);
+  }
+
+  /** Pushes `summary` to the front of `recentConnections`, replacing (not duplicating) an earlier entry for the same connection and capping the list the way Beekeeper's own recent list isn't unbounded either. */
+  private _recordRecent(summary: ConnectionSummary): void {
+    const MAX_RECENT = 5;
+    this.recentConnections = [summary, ...this.recentConnections.filter((c) => c.id !== summary.id)].slice(0, MAX_RECENT);
+  }
+
   private _onNewConnection(): void {
     this.selectedConnectionIndex = null;
     this.form = blankForm();
@@ -234,6 +251,9 @@ class BeekeeperQuadraui {
         this.screen = "workspace";
         this.connectionType = spec.client;
         this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
+        if (this.form.id !== null) {
+          this._recordRecent({ id: this.form.id, name: this.form.name, driver: DRIVERS[this.form.driverIdx] });
+        }
         return session
           .listTables()
           .then((tables) => {
@@ -512,9 +532,11 @@ class BeekeeperQuadraui {
       return renderConnectionsScreen({
         connections: this.connections,
         selectedIndex: this.selectedConnectionIndex,
+        recent: this.recentConnections,
         form: this.form,
         status: this.status,
         onSelect: (idx: number) => this._onSelectConnection(idx),
+        onSelectRecent: (idx: number) => this._onSelectRecent(idx),
         onFieldChange: (patch: Partial<ConnectionFormState>) => this._onFieldChange(patch),
         onBrowse: () => this._onBrowse(),
         onNew: () => this._onNewConnection(),
