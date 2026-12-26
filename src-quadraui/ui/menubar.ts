@@ -1,9 +1,19 @@
-// The menu bar: only the entries that already work (New Tab, Run, Quit) --
-// see the issue scope for why a File/Edit/Window-sized bar isn't here.
+// The menu bar: only the entries that already work (New Tab, Run, Quit,
+// View > Theme) -- see the issue scope for why a File/Edit/Window-sized
+// bar isn't here.
+
+import type { ThemeEntry } from "./themes.generated.ts";
 
 const { Menu, MenuBar, MenuItem, MenuSeparator } = require("@quadraui/node/app");
 
-function renderMenuBar(onActivate: (itemId: string) => void) {
+/** `menu:theme:<id>` for every entry in `ui/themes.generated.ts`'s `THEMES`, the currently-applied one checked. */
+function themeMenuItems(themes: readonly ThemeEntry[], activeThemeId: string) {
+  return themes.map((theme) =>
+    MenuItem(theme.label, { id: `menu:theme:${theme.id}`, checked: theme.id === activeThemeId }),
+  );
+}
+
+function renderMenuBar(onActivate: (itemId: string) => void, themes: readonly ThemeEntry[], activeThemeId: string) {
   return MenuBar(
     [
       Menu("&File", [
@@ -12,6 +22,7 @@ function renderMenuBar(onActivate: (itemId: string) => void) {
         MenuItem("Quit", { id: "menu:quit" }),
       ]),
       Menu("&Query", [MenuItem("Run", { id: "menu:run" })]),
+      Menu("&View", [MenuItem("Theme", { submenu: themeMenuItems(themes, activeThemeId) })]),
     ],
     { id: "menubar", onActivate },
   );

@@ -8,6 +8,7 @@
 // it as a table tab (main.ts's `_openTableTab`).
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
+import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
 const { SidebarPanel, Tree } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
@@ -29,6 +30,7 @@ function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTab
     rows.push({
       path: [i],
       text: cell(table.kind === "view" ? `${table.name} (view)` : table.name),
+      icon: SCHEMA_OBJECT_ICONS[table.kind],
       indent: 0,
       is_expanded: expanded,
     });
@@ -40,7 +42,8 @@ function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTab
     }
     columns.forEach((column, j) => {
       const label = `${column.name} (${column.dataType})${column.primaryKey ? " PK" : ""}`;
-      rows.push({ path: [i, j], text: cell(label), indent: 1, is_expanded: null });
+      const icon = column.primaryKey ? SCHEMA_OBJECT_ICONS["column-primary-key"] : SCHEMA_OBJECT_ICONS.column;
+      rows.push({ path: [i, j], text: cell(label), icon, indent: 1, is_expanded: null });
     });
   });
   return rows;

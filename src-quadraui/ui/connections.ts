@@ -4,6 +4,7 @@
 // (main.ts's `screen`).
 
 import type { ConnectionSummary } from "../services/connection-store.ts";
+import { connectionTypeIcon } from "./icons.ts";
 
 const { Button, Column, DropdownField, Form, List, NumberField, PasswordField, Row, Text, TextInputField, ToggleField } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
@@ -96,7 +97,7 @@ function renderConnectionsScreen(options: ConnectionsScreenOptions) {
   }
 
   const list = List(
-    options.connections.map((c) => ({ text: cell(c.name), detail: cell(c.driver) })),
+    options.connections.map((c) => ({ text: cell(c.name), detail: cell(c.driver), icon: connectionTypeIcon(c.driver) })),
     {
       id: "connections:list",
       selected: options.selectedIndex ?? undefined,
