@@ -1,0 +1,40 @@
+  Parity Fixture                           sqlite  Name   [                                        ]
+                                                   Driver SQLite ▾                                  
+                                                   Path   [/path/to/database.sqlite                ]
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+[ New ]          [ Browse... ]   [ Save ]         [ Remove ]       [ Test ]        [ Connect ]      
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+Not connected                                                                                       

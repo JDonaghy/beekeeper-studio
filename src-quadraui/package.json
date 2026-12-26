@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx main.ts",
-    "test": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx --test tests/*.test.ts"
+    "test": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx --test tests/*.test.ts",
+    "parity-shots": "TSX_TSCONFIG_PATH=../apps/studio/tsconfig.json tsx tools/parity-shots/index.ts"
   }
 }
