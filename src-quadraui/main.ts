@@ -4,7 +4,13 @@
 // database's tables/views), a main area of query tabs (a SQL CodeEditor
 // over a results Table, Ctrl+Enter or Run to execute), a status bar
 // (connection/error text, row count, query time) and a menu bar (just
-// the entries that already work: New Tab, Run, Quit).
+// the entries that already work: New Tab, Run, Quit, View > Theme).
+//
+// The theme applied is one of `ui/themes.generated.ts`'s `THEMES` --
+// generated from Beekeeper's own `apps/studio/public/themes/*/style.css`
+// by `tools/generate-themes.ts`, so this fork's palette tracks upstream.
+// `DEFAULT_THEME_ID` ("default-dark") applies at startup, matching
+// Beekeeper's own default theme.
 //
 // The UI reaches the database only through a `DbService`
 // (`services/db.ts`) and saved connections only through a
@@ -20,6 +26,7 @@ import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSumm
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
 import type { QueryTab, Tab, TableTab } from "./ui/types.ts";
+import type { ThemeEntry } from "./ui/themes.generated.ts";
 
 // Before anything that can load the studio's logger: see console-to-file.ts.
 if (process.argv.includes("--tui")) {
@@ -34,6 +41,8 @@ const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, renderTabsArea } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
+const { DEFAULT_THEME_ID, THEMES } = require("./ui/themes.generated.ts") as { DEFAULT_THEME_ID: string; THEMES: ThemeEntry[] };
+const { applyFonts } = require("./ui/fonts.ts");
 
 // tsx hooks plain `require()` of `.ts` files and can wrap CJS
 // `module.exports` in `{ __esModule, default }`, so read the export from
@@ -68,6 +77,9 @@ class BeekeeperQuadraui {
   private _tabSeq = 0;
   private _tableTabSeq = 0;
 
+  /** The id of whichever `ui/themes.generated.ts` entry is currently applied -- `DEFAULT_THEME_ID` until the View > Theme menu changes it. */
+  themeId: string = DEFAULT_THEME_ID;
+
   // 30 rows (M1's default) is enough for three flat widgets but not for a
   // menu bar, sidebar/tabs and status bar stacked at once -- too short and
   // the engine's own layout squeezes rows into each other, so a click at a
@@ -80,8 +92,18 @@ class BeekeeperQuadraui {
       onEvent: (event: unknown) => this._onEditorKey(event),
     });
     this.native = createNativeServices(this.app.qui, this.app.actions);
+    this._applyTheme(this.themeId);
+    applyFonts(this.app.qui);
     this._newTab();
     this.ready = this._loadConnections();
+  }
+
+  /** Looks `id` up in `ui/themes.generated.ts`'s `THEMES` and pushes it onto the backend via `qui.setTheme` -- a no-op (bar the id update) for an id that isn't there, same "ignore, don't throw" contract `_onMenuActivate`'s other branches follow. */
+  private _applyTheme(id: string): void {
+    const theme = THEMES.find((t) => t.id === id);
+    if (!theme) return;
+    this.themeId = id;
+    this.app.qui.setTheme(theme.theme);
   }
 
   // Most of these return their promise so the handlers that call them do
@@ -375,10 +397,20 @@ class BeekeeperQuadraui {
       });
   }
 
-  private _onMenuActivate(itemId: string): void {
+  private _onMenuActivate(itemId: string): Promise<void> | void {
     if (itemId === "menu:new-tab") this._newTab();
     else if (itemId === "menu:run") this._runTab(this.activeTabIndex);
     else if (itemId === "menu:quit") this.app.quit();
+    else if (itemId.startsWith("menu:theme:")) {
+      // `qui.setTheme` raises `ReentrantCallError` called straight from a
+      // handler (same rule `setFocus`/`setCursor` document) -- unlike
+      // those two, `QuiAppActions` has no deferred-queue twin for it, so
+      // this defers past the current dispatch itself, on a microtask
+      // (the handler's own returned promise settles before this app's
+      // render, same as everything else below that returns one).
+      const id = itemId.slice("menu:theme:".length);
+      return Promise.resolve().then(() => this._applyTheme(id));
+    }
   }
 
   // A `CodeEditor`'s keystrokes aren't routed through the typed dispatch
@@ -443,7 +475,7 @@ class BeekeeperQuadraui {
     });
 
     return Column([
-      renderMenuBar((id: string) => this._onMenuActivate(id)),
+      renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId),
       body,
       renderStatusBar(this.status, this.tabs[this.activeTabIndex]),
     ]);
