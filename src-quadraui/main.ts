@@ -1,10 +1,12 @@
-// Beekeeper's main workspace, built from @quadraui/node widgets: a
+// Beekeeper's main workspace, built on @quadraui/node's `ShellApp`: a
 // connection screen (saved connections, a per-driver form) up front, then
-// -- once a connection succeeds -- a left sidebar (the connected
-// database's tables/views), a main area of query tabs (a SQL CodeEditor
-// over a results Table, Ctrl+Enter or Run to execute), a status bar
-// (connection/error text, row count, query time) and a menu bar (just
-// the entries that already work: New Tab, Run, Quit, View > Theme).
+// -- once a connection succeeds -- the shell's own chrome takes over:
+// an activity bar (`ui/shell.ts`'s panels -- Tables, Saved Queries, Run
+// History, Settings), a sidebar body per panel (`ui/sidebar.ts`), a main
+// area of query tabs (a SQL CodeEditor over a results Table, Ctrl+Enter
+// or Run to execute), a status bar (connection name/type, row count,
+// query time) and a menu bar (just the entries that already work: New
+// Tab, Run, Quit, View > Toggle Sidebar, View > Theme).
 //
 // The theme applied is one of `ui/themes.generated.ts`'s `THEMES` --
 // generated from Beekeeper's own `apps/studio/public/themes/*/style.css`
@@ -34,13 +36,14 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { App, Column, keyName, Split } = require("@quadraui/node/app");
-const { renderSidebar } = require("./ui/sidebar.ts");
+const { keyName, ShellApp, Text } = require("@quadraui/node/app");
+const { renderEmptyPanel, renderSidebar } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, renderTabsArea } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
+const { BOTTOM_SETTINGS, PANEL_HISTORY, PANEL_QUERIES, PANEL_TABLES, shellConfig } = require("./ui/shell.ts");
 const { DEFAULT_THEME_ID, THEMES } = require("./ui/themes.generated.ts") as { DEFAULT_THEME_ID: string; THEMES: ThemeEntry[] };
 const { applyFonts } = require("./ui/fonts.ts");
 
@@ -51,10 +54,12 @@ const _native = require("./native.ts");
 const createNativeServices = _native.createNativeServices ?? _native.default.createNativeServices;
 
 class BeekeeperQuadraui {
-  app: InstanceType<typeof App>;
+  app: InstanceType<typeof ShellApp>;
   native: ReturnType<typeof createNativeServices>;
 
   status = "Not connected";
+  /** `ConnectionSpec["client"]` of the live session, for the status bar's own type segment -- `null` before a connection succeeds. */
+  connectionType: string | null = null;
 
   db: DbService;
   connectionStore: ConnectionStore;
@@ -71,6 +76,12 @@ class BeekeeperQuadraui {
   tables: TableInfo[] = [];
   expandedTables: Set<number> = new Set();
   columnsByTable: ColumnsByTable = new Map();
+  /** Narrows the tables panel's tree to names containing this (case-insensitive) -- `ui/sidebar.ts`'s own filter box. */
+  sidebarFilter = "";
+  /** Which activity-bar panel (`ui/shell.ts`'s `PANEL_TABLES`/`PANEL_QUERIES`/`PANEL_HISTORY`) the sidebar is currently showing. */
+  activePanel: string = PANEL_TABLES;
+  /** The View > Toggle Sidebar menu's own flag -- `_sidebarView` also hides the dock outright on the connection screen, regardless of this. */
+  sidebarVisible = true;
 
   tabs: Tab[] = [];
   activeTabIndex = 0;
@@ -87,9 +98,16 @@ class BeekeeperQuadraui {
   constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
-    this.app = new App(width, height, {
+    this.app = new ShellApp(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
+      shell: {
+        config: shellConfig(),
+        titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId),
+        statusBarView: () => this._statusBarView(),
+        sidebarView: () => this._sidebarView(),
+        onShellEvent: (event: unknown) => this._onShellEvent(event),
+      },
     });
     this.native = createNativeServices(this.app.qui, this.app.actions);
     this._applyTheme(this.themeId);
@@ -214,6 +232,7 @@ class BeekeeperQuadraui {
       .then((session) => {
         this.session = session;
         this.screen = "workspace";
+        this.connectionType = spec.client;
         this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
         return session
           .listTables()
@@ -401,6 +420,7 @@ class BeekeeperQuadraui {
     if (itemId === "menu:new-tab") this._newTab();
     else if (itemId === "menu:run") this._runTab(this.activeTabIndex);
     else if (itemId === "menu:quit") this.app.quit();
+    else if (itemId === "menu:view:toggle-sidebar") this.sidebarVisible = !this.sidebarVisible;
     else if (itemId.startsWith("menu:theme:")) {
       // `qui.setTheme` raises `ReentrantCallError` called straight from a
       // handler (same rule `setFocus`/`setCursor` document) -- unlike
@@ -433,6 +453,60 @@ class BeekeeperQuadraui {
     return true;
   }
 
+  /**
+   * The shell's own chrome events -- a panel switch from the activity bar,
+   * or a click on the Settings item pinned to its bottom edge. Never a
+   * sidebar show/hide or resize: those are `app.shell`'s own queued state
+   * (`toggleSidebar`, ...), not something this app tracks back.
+   */
+  private _onShellEvent(event: unknown): void {
+    const obj = event as Record<string, unknown>;
+    if ("PanelChanged" in obj) {
+      this.activePanel = (obj.PanelChanged as { panel_id: string }).panel_id;
+    } else if ("BottomItemClicked" in obj && (obj.BottomItemClicked as { id: string }).id === BOTTOM_SETTINGS) {
+      // No settings screen in this tier yet -- honest placeholder rather
+      // than a fake form, the same convention `_onMenuActivate`'s default
+      // branch below follows.
+      this.status = "Settings (not wired yet)";
+    }
+  }
+
+  /**
+   * `ShellOptions.sidebarView` -- the dock itself is always hidden on the
+   * connection screen (there is no table list yet, and
+   * `renderConnectionsScreen` already shows its own status/form full-
+   * width, the same as real Beekeeper's `ConnectionInterface`, which has
+   * no `GlobalSidebar`/`CoreSidebar` of its own either); on the workspace
+   * screen it follows `sidebarVisible` (the View > Toggle Sidebar menu's
+   * own flag). `setSidebarVisible` is this app's own state pushed to the
+   * dock every render, never the dock's own `toggleSidebar` -- the two
+   * would otherwise fight: a render right after a user click would re-
+   * force whatever this computed last, undoing the click it was
+   * responding to.
+   */
+  private _sidebarView() {
+    const visible = this.screen === "workspace" && this.sidebarVisible;
+    this.app?.shell?.setSidebarVisible(visible);
+    if (!visible) return Text("");
+    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No saved queries yet.");
+    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No query history yet.");
+    return renderSidebar({
+      tables: this.tables,
+      expandedTables: this.expandedTables,
+      columnsByTable: this.columnsByTable,
+      filterQuery: this.sidebarFilter,
+      onFilterChange: (value: string) => (this.sidebarFilter = value),
+      onToggleExpand: (path: number[]) => this._toggleTable(path),
+      onActivateTable: (path: number[]) => this._openTableTab(path),
+    });
+  }
+
+  /** `ShellOptions.statusBarView` -- blank on the connection screen (same reasoning as `_sidebarView`), else the connection/row-count/timing bar. */
+  private _statusBarView() {
+    if (this.screen !== "workspace") return Text("");
+    return renderStatusBar(this.status, this.tabs[this.activeTabIndex], this.connectionType);
+  }
+
   private _view() {
     if (this.screen === "connections") {
       return renderConnectionsScreen({
@@ -451,34 +525,13 @@ class BeekeeperQuadraui {
       });
     }
 
-    const sidebar = renderSidebar({
-      tables: this.tables,
-      expandedTables: this.expandedTables,
-      columnsByTable: this.columnsByTable,
-      onToggleExpand: (path: number[]) => this._toggleTable(path),
-      onActivateTable: (path: number[]) => this._openTableTab(path),
-    });
-
-    const mainArea = renderTabsArea(this.tabs, this.activeTabIndex, {
+    return renderTabsArea(this.tabs, this.activeTabIndex, {
       onActivate: (i: number) => (this.activeTabIndex = i),
       onRun: (i: number) => this._runTab(i),
       onNewTab: () => this._newTab(),
       onRowsRequested: (tabId: string, start: number, count: number) => this._onTableRowsRequested(tabId, start, count),
       onSort: (tabId: string, col: number, ascending: boolean) => this._onTableSort(tabId, col, ascending),
     });
-
-    const body = Split(sidebar, mainArea, {
-      id: "workspace:split",
-      orientation: "horizontal",
-      ratio: 0.25,
-      size: "EqualShare",
-    });
-
-    return Column([
-      renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId),
-      body,
-      renderStatusBar(this.status, this.tabs[this.activeTabIndex]),
-    ]);
   }
 }
 

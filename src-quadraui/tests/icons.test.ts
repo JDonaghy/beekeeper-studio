@@ -8,10 +8,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { App, Column, Button } = require("@quadraui/node/app");
-const { CONNECTION_TYPE_ICONS, SCHEMA_OBJECT_ICONS, ROUTINE_TYPE_ICONS, TAB_ICONS, ACTION_ICONS } = require("../ui/icons.ts");
+const { ACTIVITY_BAR_ICONS, CONNECTION_TYPE_ICONS, SCHEMA_OBJECT_ICONS, ROUTINE_TYPE_ICONS, TAB_ICONS, ACTION_ICONS } =
+  require("../ui/icons.ts");
 
 function allIcons(): { name: string; icon: { codicon: string; fallback: string } }[] {
   const groups: Record<string, Record<string, { codicon: string; fallback: string }>> = {
+    ACTIVITY_BAR_ICONS,
     CONNECTION_TYPE_ICONS,
     SCHEMA_OBJECT_ICONS,
     ROUTINE_TYPE_ICONS,

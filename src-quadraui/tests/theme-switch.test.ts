@@ -56,7 +56,9 @@ test("switching theme from the View > Theme menu repaints with the new theme's c
   await bq.ready;
   const h = harness(bq.app);
 
-  // The menu bar only renders in the workspace screen (main.ts's `_view`).
+  // The menu bar (`ShellOptions.titleBarView`) renders on both screens --
+  // connect first anyway, so `cellColors(0, 0)` below reads a cell this
+  // fork always paints something over, not a theme-independent blank one.
   bq.form.path = "fixture.sqlite";
   h.clickText("Connect");
   assert.equal(await bq.app.drain(10000), true);

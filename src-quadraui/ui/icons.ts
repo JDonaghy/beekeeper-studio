@@ -93,6 +93,14 @@ export const TAB_ICONS = {
   restore: { codicon: "history", fallback: "RES" },
 } as const satisfies Record<string, Icon>;
 
+/** The activity bar's own icons (`ui/shell.ts`'s `shellConfig`): `GlobalSidebar.vue`'s three nav items (Database/Saved Queries/Run History) plus the Settings item pinned to the bottom. Every codicon here is already in use elsewhere in this file, so each is already known-bundled. */
+export const ACTIVITY_BAR_ICONS = {
+  tables: { codicon: "database", fallback: "DB" },
+  queries: { codicon: "file-code", fallback: "QRY" },
+  history: { codicon: "history", fallback: "HIS" },
+  settings: { codicon: "gear", fallback: "SET" },
+} as const satisfies Record<string, Icon>;
+
 /** Toolbar/menu actions across the connection screen and the workspace (`ui/menubar.ts`, `ui/connections.ts`, `ui/tabs.ts`'s own per-tab Run button). */
 export const ACTION_ICONS = {
   "new-tab": { codicon: "new-file", fallback: "NEW" },
