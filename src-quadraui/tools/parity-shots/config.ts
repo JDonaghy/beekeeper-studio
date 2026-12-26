@@ -1,0 +1,70 @@
+// Shared constants for every parity-shots script: where things live, and
+// which screens this tool knows how to reach. A screen's `quadraui`/
+// `electron` flag is `false` when that app genuinely can't show it yet
+// (quadraui has no quick search or right-click menu as of this shell's
+// M1) -- the orchestrator skips capturing that side instead of faking a
+// placeholder image for a feature that does not exist.
+
+import path from "node:path";
+
+export const SRC_QUADRAUI_DIR = path.resolve(__dirname, "../..");
+export const REPO_ROOT = path.resolve(SRC_QUADRAUI_DIR, "..");
+export const PARITY_DIR = path.join(SRC_QUADRAUI_DIR, "parity");
+export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity", "fixture.sqlite");
+
+/** Both apps launch, and every screenshot is cropped, at this size. */
+export const WINDOW_WIDTH = 1280;
+export const WINDOW_HEIGHT = 800;
+
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu";
+
+export interface ScreenDef {
+  id: ScreenId;
+  title: string;
+  /** One line describing what has to be set up/true for this screen to render. */
+  setup: string;
+  quadraui: boolean;
+  electron: boolean;
+}
+
+export const SCREENS: ScreenDef[] = [
+  {
+    id: "connections",
+    title: "Connection screen",
+    setup: "App just launched, one saved connection (the fixture) in the list, nothing selected.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "workspace",
+    title: "Workspace: sidebar expanded, query tab with results",
+    setup: "Connected to the fixture; sidebar's `customers` table expanded; a query tab has run `select * from customers` and shows its rows.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "table-tab",
+    title: "Table tab",
+    setup: "The `customers` table opened from the sidebar as its own tab, showing a page of rows.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "quick-search",
+    title: "Quick search open",
+    setup: "The quick-search/command palette overlay opened over the workspace.",
+    quadraui: false, // not built yet -- M1's shell has no quick search (see src-quadraui/main.ts)
+    electron: true,
+  },
+  {
+    id: "context-menu",
+    title: "Right-click menu on a table",
+    setup: "A right-click on the `customers` row in the sidebar, with its context menu open.",
+    quadraui: false, // not built yet -- M1's sidebar (ui/sidebar.ts) wires no context menu
+    electron: true,
+  },
+];
+
+export function screenDir(id: ScreenId): string {
+  return path.join(PARITY_DIR, id);
+}
