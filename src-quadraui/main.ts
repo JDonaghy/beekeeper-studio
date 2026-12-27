@@ -42,13 +42,12 @@ const { keyName, ShellApp, Text } = require("@quadraui/node/app");
 const { renderEmptyPanel, renderSidebar } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
-const { createQueryTab, createTableTab, renderTabsArea } = require("./ui/tabs.ts");
+const { createQueryTab, createTableTab, renderTabsArea, runMenuItems } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
 const { BOTTOM_SETTINGS, PANEL_HISTORY, PANEL_QUERIES, PANEL_TABLES, shellConfig } = require("./ui/shell.ts");
 const { DEFAULT_THEME_ID, THEMES } = require("./ui/themes.generated.ts") as { DEFAULT_THEME_ID: string; THEMES: ThemeEntry[] };
 const { applyFonts } = require("./ui/fonts.ts");
-const { cell } = require("./ui/util.ts");
 const { posToOffset, splitStatements, statementAt } = require("./ui/sql-split.ts");
 const { format: formatSql } = require("sql-formatter");
 
@@ -536,12 +535,7 @@ class BeekeeperQuadraui {
   private _onRunMenu(tabId: string): void {
     this.app.actions.showOverlay(
       "context_menu",
-      {
-        items: [
-          { id: `${tabId}:run-current`, label: cell("Run current") },
-          { id: `${tabId}:run-selection`, label: cell("Run selection") },
-        ],
-      },
+      { items: runMenuItems(tabId) },
       // Placeholder anchor: `ToolbarStrip.onMenu` passes no rect, so the
       // dropdown opens at the surface's top-left, not under the chevron.
       // TODO(JDonaghy/quadraui#3647): pass the chevron's rect once onMenu carries it.
@@ -592,10 +586,11 @@ class BeekeeperQuadraui {
   // `_onRunMenu`) -- a top-level event like this one regardless of what's
   // focused, since the overlay that produced it already closed by the time
   // it fires.
+  // Some `UiEvent`s (`"ContextMenuDismissed"`, `"WindowClose"`, ...) arrive
+  // as bare strings, so the object check comes before any `in` lookup.
   private _onEditorKey(event: unknown): boolean | void {
-    const obj = event as Record<string, unknown>;
-    if ("ContextMenuItemActivated" in obj) {
-      return this._onRunMenuPick(obj.ContextMenuItemActivated as string);
+    if (event && typeof event === "object" && "ContextMenuItemActivated" in event) {
+      return this._onRunMenuPick((event as { ContextMenuItemActivated: string }).ContextMenuItemActivated);
     }
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;

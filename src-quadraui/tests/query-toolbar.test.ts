@@ -247,3 +247,27 @@ test("a fresh query tab shows the empty-results placeholder", async () => {
     h.close();
   }
 });
+
+test("dismissing the Run dropdown without a pick leaves the app working", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    await connected(bq, h);
+    bq.tabs[0].doc.setText("select A");
+
+    h.clickText("\u25be");
+    h.refresh();
+    h.assertText("Run current", "Run selection");
+    h.press("Escape");
+    h.refresh();
+    h.assertNotText("Run current", "Run selection");
+
+    h.clickText("Run");
+    await bq.app.drain(5000);
+    h.refresh();
+    h.assertText("1 row");
+  } finally {
+    h.close();
+  }
+});

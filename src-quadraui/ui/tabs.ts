@@ -101,6 +101,14 @@ interface QueryTabHandlers {
   onResultActivate: (tabId: string, index: number) => void;
 }
 
+/** The Run chevron's "Run current"/"Run selection" items, shared by the `MenuButton`'s own `menu` and the overlay `main.ts` opens for it. */
+function runMenuItems(tabId: string) {
+  return [
+    { id: `${tabId}:run-current`, label: cell("Run current") },
+    { id: `${tabId}:run-selection`, label: cell("Run selection") },
+  ];
+}
+
 function toolbarAction(id: string, label: string, extra: Record<string, unknown> = {}) {
   return { Action: { id, label, ...extra } };
 }
@@ -114,9 +122,9 @@ function toolbarAction(id: string, label: string, extra: Record<string, unknown>
  *
  * The chevron is a top-level `ToolbarStrip` item, not a third child of the
  * Save/Run `Group` it sits beside: nested inside a `Group`, a
- * `MenuButton`'s own label paints as a blank slot (confirmed against
- * `@quadraui/node` 0.24 -- file against JDonaghy/quadraui, this is exactly
- * the kind of widget gap the root CLAUDE.md says not to work around here).
+ * `MenuButton`'s own label paints as a blank slot (still true in
+ * `@quadraui/node` 0.25.1; reported upstream as a JDonaghy/quadraui
+ * widget gap).
  * A second `Group` for Format alone keeps every button's own bracket
  * touching its neighbour's the way Beekeeper's `x-buttons` do, with the
  * chevron landing immediately after Run either way.
@@ -135,10 +143,7 @@ function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
         MenuButton: {
           id: `${tab.id}:run-menu`,
           label: "\u25be",
-          menu: [
-            { id: `${tab.id}:run-current`, label: cell("Run current") },
-            { id: `${tab.id}:run-selection`, label: cell("Run selection") },
-          ],
+          menu: runMenuItems(tab.id),
         },
       },
       {
@@ -307,4 +312,4 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
   });
 }
 
-module.exports = { createQueryTab, createTableTab, renderTabsArea };
+module.exports = { createQueryTab, createTableTab, renderTabsArea, runMenuItems };
