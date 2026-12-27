@@ -54,11 +54,34 @@ export interface OrderByClause {
   direction: "ASC" | "DESC";
 }
 
+/**
+ * One row filter builder clause -- Beekeeper's own `TableFilter` shape
+ * (`apps/studio/src/lib/db/models.ts`), carried here unchanged: `field` a
+ * column name, `type` a comparison operator (`"="`, `"like"`, `"is"`, ...),
+ * `value` the comparison value (a comma-separated list for `"in"`/`"not
+ * in"`; omitted/ignored for `"is"`/`"is not"`), `op` the conjunction
+ * (`"AND"`/`"OR"`) joining this clause to the one before it -- ignored on
+ * the first clause of a `SelectTopOptions.filters` array.
+ */
+export interface FilterClause {
+  field: string;
+  type: string;
+  value?: string;
+  op?: "AND" | "OR";
+}
+
 export interface SelectTopOptions {
   offset: number;
   limit: number;
   orderBy?: OrderByClause[];
   schema?: string | null;
+  /**
+   * The row filter: either the builder's own clause list (ANDed/ORed per
+   * clause, as `FilterClause.op` says), or a raw SQL `WHERE`-clause body
+   * (no leading `WHERE`) in raw-filter mode. Omitted, or an empty array/
+   * blank string, means no filter.
+   */
+  filters?: FilterClause[] | string;
 }
 
 /** An open connection. A remote implementation backs this with a session id. */

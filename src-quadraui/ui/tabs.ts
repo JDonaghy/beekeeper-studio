@@ -36,16 +36,48 @@
 // `size: "content"` (its own natural height) so the sibling that should
 // grow gets the rest.
 
-import type { QueryResultSet, QueryTab, Tab as TabModel, TableTab } from "./types.ts";
-import type { CellValue } from "../services/db.ts";
+import type { BuilderFilterRow, QueryResultSet, QueryTab, Tab as TabModel, TableTab } from "./types.ts";
+import type { CellValue, ColumnInfo, FilterClause } from "../services/db.ts";
 
-const { Button, Column, CodeEditor, Document, Row, Split, Tab, Table, Text, TextDisplay, ToolbarStrip, Tabs } = require("@quadraui/node/app");
+const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
+  require("@quadraui/node/app");
 const { cell } = require("./util.ts");
 
 const NEW_TAB_ID = "tabs:new";
 
 /** The first page fetched when a table tab opens, before the results `Table` has painted to say how many rows its own viewport wants. */
 const INITIAL_TABLE_PAGE_SIZE = 50;
+
+/** The paging footer's own page-size choices. */
+const PAGE_SIZE_CHOICES = [50, 100, 200, 500, 1000];
+
+/**
+ * The row filter builder's own comparison operators -- `TableFilterSymbols`
+ * (`apps/studio/src/lib/db/types.ts`), trimmed to the `'standard'`-type
+ * subset every driver this fork supports (SQLite, Postgres) accepts the
+ * same way: `'ilike'`/`'not ilike'` are Postgres-only (SQLite has no
+ * `ILIKE` operator) and left out rather than offered and failing against
+ * SQLite.
+ */
+const FILTER_OPERATORS: { value: string; label: string; nullOnly?: boolean; listInput?: boolean }[] = [
+  { value: "=", label: "equals" },
+  { value: "!=", label: "does not equal" },
+  { value: "like", label: "like" },
+  { value: "not like", label: "not like" },
+  { value: "<", label: "less than" },
+  { value: "<=", label: "less than or equal" },
+  { value: ">", label: "greater than" },
+  { value: ">=", label: "greater than or equal" },
+  { value: "in", label: "in", listInput: true },
+  { value: "not in", label: "not in", listInput: true },
+  { value: "is", label: "is null", nullOnly: true },
+  { value: "is not", label: "is not null", nullOnly: true },
+];
+
+/** A fresh row filter builder clause: no column chosen yet (the caller fills it in once the table's own columns are known), `=`, blank value, ANDed to whatever comes before it. */
+function emptyFilterRow(): BuilderFilterRow {
+  return { field: "", type: "=", value: "", op: "AND" };
+}
 
 /**
  * A fresh query tab: its own editor session (SQL-highlighted, VS-Code
@@ -75,13 +107,18 @@ function createTableTab(id: string, tableName: string, schema: string | null): T
     tableName,
     schema,
     columns: [],
+    columnInfo: [],
     rows: [],
     windowStart: 0,
     rowCount: null,
     sortCol: null,
     sortAscending: true,
     lastLimit: INITIAL_TABLE_PAGE_SIZE,
-    sortSeq: 0,
+    pageSize: INITIAL_TABLE_PAGE_SIZE,
+    reloadSeq: 0,
+    filterMode: "builder",
+    builderFilters: [emptyFilterRow()],
+    rawFilter: "",
     loading: false,
     loadSeq: 0,
   };
@@ -164,15 +201,24 @@ function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
 }
 
 /**
- * Beekeeper's own result-grid row pitch and cell padding
- * (`assets/styles/app/vendor/tabulator.scss`'s `$row-height`/`$cell-
- * padding`, the latter `$gutter-w` = `0.8rem` against a 16px root), carried
- * over verbatim so a pixel-backend render matches; `rowHeight`/
- * `cellPaddingX` have no effect on a terminal backend, where a row is
- * always one cell (`TableOptions.rowHeight`'s own doc).
+ * Beekeeper's own result-grid row pitch
+ * (`assets/styles/app/vendor/tabulator.scss`'s `$row-height`), carried over
+ * verbatim so a pixel-backend render matches; `rowHeight` has no effect on
+ * a terminal backend, where a row is always one cell (`TableOptions.
+ * rowHeight`'s own doc).
+ *
+ * `cellPaddingX` is the opposite: its own doc says it's pixels on a pixel
+ * backend but *whole cells* on a terminal, so the same number means two
+ * very different things depending on backend. A pixel-sized value (e.g.
+ * Beekeeper's own `$gutter-w` = `0.8rem` against a 16px root) is enormous
+ * once read as terminal cells -- enough to make a `Table`'s computed
+ * per-cell content width go non-positive and the whole grid (header and
+ * body, every column, not just a cramped one) paint blank, confirmed down
+ * to a bare, non-nested `Table` with no app code involved. Kept to `1` so a
+ * several-column result stays legible even in a narrow terminal pane.
  */
 const RESULT_ROW_HEIGHT_PX = 30;
-const RESULT_CELL_PADDING_X_PX = 13;
+const RESULT_CELL_PADDING_X_PX = 1;
 
 /** One statement's results `Table`, styled like Beekeeper's own result grid (bordered, striped rows, row height, cell padding). */
 function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number) {
@@ -261,25 +307,215 @@ function renderQueryTabContent(tab: QueryTab, handlers: QueryTabHandlers) {
   });
 }
 
-function renderTableTabContent(
-  tab: TableTab,
-  handlers: { onRowsRequested: (start: number, count: number) => void; onSort: (col: number, ascending: boolean) => void },
-) {
-  const tableColumns = tab.columns.length ? tab.columns.map((title) => ({ title })) : [{ title: "(loading...)" }];
+/**
+ * A results `Table` header's own title: the bare column name once its
+ * `ColumnInfo` hasn't loaded yet (`TableTab.columnInfo`'s own doc), else
+ * that name with its type and a primary-key marker folded in inline --
+ * `Column` (`@quadraui/node/app`'s wire type) has no separate tooltip/
+ * subtitle field a header could show on hover, so inline is this shell's
+ * only way to carry Beekeeper's own `headerTooltip`/`column-data-type`
+ * info at all.
+ */
+function columnHeaderTitle(name: string, columnInfo: ColumnInfo[]): string {
+  const info = columnInfo.find((c) => c.name === name);
+  if (!info) return name;
+  const pk = info.primaryKey ? "\u{1F511} " : "";
+  return `${pk}${name} (${info.dataType})`;
+}
+
+/** A table tab's own filter-bar/paging-footer handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
+interface TableTabHandlers {
+  onRowsRequested: (start: number, count: number) => void;
+  onSort: (col: number, ascending: boolean) => void;
+  onFilterModeToggle: () => void;
+  onFilterFieldChange: (rowIndex: number, field: string) => void;
+  onFilterOpChange: (rowIndex: number, type: string) => void;
+  onFilterConjChange: (rowIndex: number, op: "AND" | "OR") => void;
+  onFilterValueChange: (rowIndex: number, value: string) => void;
+  onFilterAddRow: () => void;
+  onFilterRemoveRow: (rowIndex: number) => void;
+  onFilterRawChange: (value: string) => void;
+  onFilterApply: () => void;
+  onPageSizeChange: (size: number) => void;
+  onPagePrev: () => void;
+  onPageNext: () => void;
+  onRefresh: () => void;
+}
+
+/** One `RowFilterBuilder`/`BuilderFilter.vue` row: an AND/OR conjunction (every row but the first), a column `Select`, an operator `Select` and a value `TextField` -- disabled for a null-check operator, since `=`/`like`/... both document and `local-db.ts`'s own `normalizeFilters` enforce that a null check takes no comparison value. */
+function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, handlers: TableTabHandlers) {
+  const colIdx = Math.max(tab.columns.indexOf(row.field), 0);
+  const opIdx = Math.max(
+    FILTER_OPERATORS.findIndex((o) => o.value === row.type),
+    0,
+  );
+  const operator = FILTER_OPERATORS[opIdx];
+  const items = [];
+  if (index > 0) {
+    items.push(
+      Select(["AND", "OR"], {
+        id: `${tab.id}:filter:row:${index}:conj`,
+        selectedIdx: row.op === "OR" ? 1 : 0,
+        size: "content",
+        onChange: (idx: number) => handlers.onFilterConjChange(index, idx === 1 ? "OR" : "AND"),
+      }),
+    );
+  }
+  items.push(
+    Select(tab.columns, {
+      id: `${tab.id}:filter:row:${index}:field`,
+      selectedIdx: colIdx,
+      size: "content",
+      onChange: (idx: number) => handlers.onFilterFieldChange(index, tab.columns[idx]),
+    }),
+    Select(
+      FILTER_OPERATORS.map((o) => o.label),
+      {
+        id: `${tab.id}:filter:row:${index}:op`,
+        selectedIdx: opIdx,
+        size: "content",
+        onChange: (idx: number) => handlers.onFilterOpChange(index, FILTER_OPERATORS[idx].value),
+      },
+    ),
+    TextField(row.value, {
+      id: `${tab.id}:filter:row:${index}:value`,
+      size: "EqualShare",
+      disabled: !!operator.nullOnly,
+      placeholder: operator.listInput ? "Enter values separated by comma, eg: foo,bar" : "Enter Value",
+      onChange: (value: string) => handlers.onFilterValueChange(index, value),
+      onSubmit: () => handlers.onFilterApply(),
+    }),
+  );
+  if (tab.builderFilters.length > 1) {
+    items.push(Button("\u2212", { id: `${tab.id}:filter:row:${index}:remove`, size: "content", tooltip: "Remove filter", onClick: () => handlers.onFilterRemoveRow(index) }));
+  }
+  return Row(items, { size: "content" });
+}
+
+/**
+ * `RowFilterBuilder.vue`'s own filter bar, above the results grid: the
+ * raw/builder toggle, and either a single `WHERE`-body `TextField` (raw
+ * mode) or one `renderFilterRow` per `TableTab.builderFilters` entry plus
+ * Add/Apply buttons (builder mode, the default). `null` before the
+ * table's own columns have loaded -- there's nothing to filter on yet,
+ * the same `v-if="table.columns && table.columns.length"` guard the real
+ * component applies.
+ */
+function renderFilterBar(tab: TableTab, handlers: TableTabHandlers) {
+  if (tab.columns.length === 0) return null;
+  const modeToggle = Button(tab.filterMode === "raw" ? "Builder" : "Raw", {
+    id: `${tab.id}:filter:mode-toggle`,
+    size: "content",
+    tooltip: "Toggle Filter Type",
+    onClick: () => handlers.onFilterModeToggle(),
+  });
+  if (tab.filterMode === "raw") {
+    return Row(
+      [
+        modeToggle,
+        TextField(tab.rawFilter, {
+          id: `${tab.id}:filter:raw`,
+          size: "EqualShare",
+          placeholder: `Enter condition, eg: name like 'Matthew%'`,
+          onChange: (value: string) => handlers.onFilterRawChange(value),
+          onSubmit: () => handlers.onFilterApply(),
+        }),
+        Button("Filter", { id: `${tab.id}:filter:apply`, size: "content", onClick: () => handlers.onFilterApply() }),
+      ],
+      { size: "content" },
+    );
+  }
+  return Column(
+    [
+      ...tab.builderFilters.map((row, i) => renderFilterRow(tab, row, i, handlers)),
+      Row(
+        [
+          modeToggle,
+          Button("+", { id: `${tab.id}:filter:add`, size: "content", tooltip: "Add filter", onClick: () => handlers.onFilterAddRow() }),
+          Button("Filter", { id: `${tab.id}:filter:apply`, size: "content", onClick: () => handlers.onFilterApply() }),
+        ],
+        { size: "content" },
+      ),
+    ],
+    { size: "content" },
+  );
+}
+
+/**
+ * `TableTable.vue`'s own pagination bar, pinned under the results grid:
+ * the page-size `Select`, First/Prev/Next/Last-shaped position controls
+ * (plain `<`/`>` buttons -- a `Table`'s own `window`/`RowsRequested`
+ * protocol, not a page index, is this shell's unit of paging, so there's
+ * no page-number field to jump to directly) and a Refresh button.
+ * `windowStart`/`rows.length`/`rowCount` give the 1-based "51-100 of
+ * 10,000" position text `TableLength.vue`'s own row shows; `rowCount`
+ * reads "?" until the driver's first reply names it.
+ */
+function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
+  const windowEnd = tab.windowStart + tab.rows.length;
+  const position = tab.rows.length === 0 ? "No rows" : `${tab.windowStart + 1}-${windowEnd} of ${tab.rowCount !== null ? tab.rowCount : "?"}`;
+  const atStart = tab.windowStart === 0;
+  const atEnd = tab.rowCount !== null && windowEnd >= tab.rowCount;
+  return Row(
+    [
+      Select(
+        PAGE_SIZE_CHOICES.map(String),
+        {
+          id: `${tab.id}:footer:page-size`,
+          selectedIdx: Math.max(PAGE_SIZE_CHOICES.indexOf(tab.pageSize), 0),
+          size: "content",
+          onChange: (idx: number) => handlers.onPageSizeChange(PAGE_SIZE_CHOICES[idx]),
+        },
+      ),
+      Button("<", { id: `${tab.id}:footer:prev`, size: "content", disabled: atStart, tooltip: "Previous page", onClick: () => handlers.onPagePrev() }),
+      Text(` ${position} `, { size: "content" }),
+      Button(">", { id: `${tab.id}:footer:next`, size: "content", disabled: atEnd, tooltip: "Next page", onClick: () => handlers.onPageNext() }),
+      Text("", { size: "EqualShare" }),
+      Button("Refresh", { id: `${tab.id}:footer:refresh`, size: "content", onClick: () => handlers.onRefresh() }),
+    ],
+    { size: "content" },
+  );
+}
+
+function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
+  const tableColumns = tab.columns.length
+    ? tab.columns.map((name) => ({ title: columnHeaderTitle(name, tab.columnInfo) }))
+    : [{ title: "(loading...)" }];
   const tableRows = toTableRows(tab.rows);
   // `window` is only meaningful once the total is known -- before the first
   // page lands there's nothing to window against yet.
   const window = tab.rowCount !== null ? { start: tab.windowStart, total: tab.rowCount } : undefined;
-  return Table(tableColumns, tableRows, {
-    // `sortSeq` folded in: see `TableTab.sortSeq`'s own doc for why a
-    // re-sort remounts this widget instead of re-rendering it in place.
-    id: `${tab.id}:results:${tab.sortSeq}`,
+  const grid = Table(tableColumns, tableRows, {
+    // `reloadSeq` folded in: see `TableTab.reloadSeq`'s own doc for why a
+    // re-sort/filter/page change remounts this widget instead of
+    // re-rendering it in place.
+    id: `${tab.id}:results:${tab.reloadSeq}`,
     size: "EqualShare",
+    bordered: true,
+    striped: true,
+    rowHeight: RESULT_ROW_HEIGHT_PX,
+    cellPaddingX: RESULT_CELL_PADDING_X_PX,
     window,
+    // Pinned to `windowStart` itself (not left uncontrolled): a `Table`
+    // whose loaded `window` starts somewhere other than absolute row 0 on
+    // its very first render paints an entirely blank body when that
+    // window also overflows the viewport, unless this is explicitly set
+    // to match -- confirmed against `@quadraui/node` 0.25.1, reported
+    // upstream as a JDonaghy/quadraui gap (no repro narrower than that
+    // combination was found: a fully-visible window, or one starting at
+    // 0, both paint fine with this left unset). Still echoing `onScroll`'s
+    // own last value back would be the "really" controlled form; nothing
+    // here does that, but an in-window wheel scroll still advances the
+    // widget's own internal position on top of this unchanged pin (see
+    // `ui/tabs.ts`'s own test coverage) since `windowStart` itself only
+    // moves on a `RowsRequested` reply, not on every wheel notch.
+    scrollOffset: window ? tab.windowStart : undefined,
     sort: tab.sortCol !== null ? ([tab.sortCol, tab.sortAscending] as [number, boolean]) : undefined,
     onRowsRequested: handlers.onRowsRequested,
     onSort: handlers.onSort,
   });
+  const filterBar = renderFilterBar(tab, handlers);
+  return Column([...(filterBar ? [filterBar] : []), grid, renderTablePagingFooter(tab, handlers)], { size: "EqualShare" });
 }
 
 interface TabsAreaHandlers extends QueryTabHandlers {
@@ -287,6 +523,19 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onNewTab: () => void;
   onRowsRequested: (tabId: string, start: number, count: number) => void;
   onSort: (tabId: string, col: number, ascending: boolean) => void;
+  onFilterModeToggle: (tabId: string) => void;
+  onFilterFieldChange: (tabId: string, rowIndex: number, field: string) => void;
+  onFilterOpChange: (tabId: string, rowIndex: number, type: string) => void;
+  onFilterConjChange: (tabId: string, rowIndex: number, op: "AND" | "OR") => void;
+  onFilterValueChange: (tabId: string, rowIndex: number, value: string) => void;
+  onFilterAddRow: (tabId: string) => void;
+  onFilterRemoveRow: (tabId: string, rowIndex: number) => void;
+  onFilterRawChange: (tabId: string, value: string) => void;
+  onFilterApply: (tabId: string) => void;
+  onPageSizeChange: (tabId: string, size: number) => void;
+  onPagePrev: (tabId: string) => void;
+  onPageNext: (tabId: string) => void;
+  onRefresh: (tabId: string) => void;
 }
 
 function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers) {
@@ -296,6 +545,19 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
         ? renderTableTabContent(tab, {
             onRowsRequested: (start: number, count: number) => handlers.onRowsRequested(tab.id, start, count),
             onSort: (col: number, ascending: boolean) => handlers.onSort(tab.id, col, ascending),
+            onFilterModeToggle: () => handlers.onFilterModeToggle(tab.id),
+            onFilterFieldChange: (rowIndex: number, field: string) => handlers.onFilterFieldChange(tab.id, rowIndex, field),
+            onFilterOpChange: (rowIndex: number, type: string) => handlers.onFilterOpChange(tab.id, rowIndex, type),
+            onFilterConjChange: (rowIndex: number, op: "AND" | "OR") => handlers.onFilterConjChange(tab.id, rowIndex, op),
+            onFilterValueChange: (rowIndex: number, value: string) => handlers.onFilterValueChange(tab.id, rowIndex, value),
+            onFilterAddRow: () => handlers.onFilterAddRow(tab.id),
+            onFilterRemoveRow: (rowIndex: number) => handlers.onFilterRemoveRow(tab.id, rowIndex),
+            onFilterRawChange: (value: string) => handlers.onFilterRawChange(tab.id, value),
+            onFilterApply: () => handlers.onFilterApply(tab.id),
+            onPageSizeChange: (size: number) => handlers.onPageSizeChange(tab.id, size),
+            onPagePrev: () => handlers.onPagePrev(tab.id),
+            onPageNext: () => handlers.onPageNext(tab.id),
+            onRefresh: () => handlers.onRefresh(tab.id),
           })
         : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id });
@@ -312,4 +574,4 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
   });
 }
 
-module.exports = { createQueryTab, createTableTab, renderTabsArea, runMenuItems };
+module.exports = { createQueryTab, createTableTab, emptyFilterRow, FILTER_OPERATORS, renderTabsArea, runMenuItems };
