@@ -5,16 +5,27 @@
 import type { Document } from "@quadraui/node/app";
 import type { CellValue } from "../services/db.ts";
 
-/** One open query tab: its own editor session and its own last result set. */
+/** One statement's worth of a query tab's last run -- `QueryTab.results` holds one per statement a multi-statement script produced. */
+export interface QueryResultSet {
+  columns: string[];
+  rows: CellValue[][];
+  rowCount: number;
+}
+
+/** One open query tab: its own editor session and its own last run's results. */
 export interface QueryTab {
   kind: "query";
   id: string;
   title: string;
   doc: Document;
-  columns: string[];
-  rows: CellValue[][];
-  rowCount: number | null;
+  /** One entry per statement the last run produced; empty before the first run or after a run that errored. */
+  results: QueryResultSet[];
+  /** Which of `results` the results area is showing -- the active result tab when there's more than one. */
+  activeResultIndex: number;
+  /** How long the last run took, across every statement; `null` before the first run. */
   queryMs: number | null;
+  /** The last run's error message, or `null` on success or before the first run. Mutually exclusive with a non-empty `results`: a fresh run clears whichever one it doesn't fill. */
+  error: string | null;
 }
 
 /**
