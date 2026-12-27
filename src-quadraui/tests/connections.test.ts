@@ -1,15 +1,19 @@
 // Headless coverage of the connection screen (ui/connections.ts,
 // main.ts's `screen: "connections"` branch): saving/editing/removing a
 // connection through the form, connecting from a saved one into the
-// workspace, a failed Test staying on the connection screen, and Browse
-// filling the path field from the (stubbed) file-open dialog. tests/
+// workspace, a failed Test staying on the connection screen, Browse
+// filling the path field from the (stubbed) file-open dialog, picking a
+// driver tile (and failing to pick a greyed-out one), the Recent list
+// filling in after a connect, and the first-run empty state. tests/
 // local-connection-store.test.ts covers the real GPL-backed store on its
 // own; this file drives the shell against a fake one.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
+const { App } = require("@quadraui/node/app");
 const { BeekeeperQuadraui } = require("../main.ts");
+const { renderConnectionsScreen, blankForm, DRIVERS } = require("../ui/connections.ts");
 
 /** A `ConnectionStore` backed by a plain in-memory map -- real save/list/get/remove semantics, no appdb. */
 function fakeConnectionStore() {
@@ -161,6 +165,114 @@ test("Browse fills the path field from the file-open dialog", async () => {
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.equal(bq.form.path, "/chosen/fixture.sqlite");
+  } finally {
+    h.close();
+  }
+});
+
+test("choosing a driver tile switches the form", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    // The blank form starts on sqlite -- its own field (Path) is showing,
+    // postgresql's (Host) isn't.
+    h.assertText("Path");
+    h.assertNotText("Host");
+
+    h.clickText("Postgres");
+    assert.equal(await bq.app.drain(5000), true);
+    h.refresh();
+    assert.equal(bq.form.driverIdx, DRIVERS.indexOf("postgresql"));
+    h.assertText("Host");
+    h.assertNotText("Path");
+  } finally {
+    h.close();
+  }
+});
+
+test("a greyed-out driver can't be chosen", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    assert.equal(bq.form.driverIdx, 0);
+    h.assertText("Path");
+
+    // MySQL isn't in `DRIVERS` (`DbService` only connects sqlite and
+    // postgresql yet), so its tile is dimmed and a click on it is a no-op
+    // -- `onSelect` returns nothing, so there's no promise for `drain` to
+    // wait on here.
+    h.clickText("MySQL");
+    h.refresh();
+    assert.equal(bq.form.driverIdx, 0, "the click didn't switch drivers");
+    h.assertText("Path");
+  } finally {
+    h.close();
+  }
+});
+
+test("the first-run empty state shows before any connection is saved", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    assert.deepEqual(bq.connections, []);
+    h.assertText("Welcome to Beekeeper Studio", "No connections yet");
+
+    // The empty state replaces the saved list, not the form -- a first
+    // run still has to be able to build and save a connection.
+    h.assertText("Path", "Save", "Connect");
+  } finally {
+    h.close();
+  }
+});
+
+test("a successful connect adds the saved connection to the Recent list", async () => {
+  const store = fakeConnectionStore();
+  await store.save({ name: "Memdb", driver: "sqlite", rememberPassword: false, path: "mem" });
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), store);
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    assert.deepEqual(bq.recentConnections, []);
+
+    h.clickText("Memdb");
+    assert.equal(await bq.app.drain(5000), true);
+    h.clickText("Connect");
+    assert.equal(await bq.app.drain(5000), true);
+    h.refresh();
+    assert.equal(bq.screen, "workspace");
+    assert.deepEqual(bq.recentConnections, [{ id: bq.form.id, name: "Memdb", driver: "sqlite" }]);
+
+    // There's no way back to the connection screen yet (main.ts's own
+    // doc), so render it standalone with the session's own `recent` state
+    // to check the Recent list itself actually shows what got recorded.
+    const screenApp = new App(100, 45, {
+      view: () =>
+        renderConnectionsScreen({
+          connections: bq.connections,
+          selectedIndex: null,
+          recent: bq.recentConnections,
+          form: blankForm(),
+          status: "",
+          onSelect: () => {},
+          onSelectRecent: () => {},
+          onFieldChange: () => {},
+          onBrowse: () => {},
+          onNew: () => {},
+          onSave: () => {},
+          onRemove: () => {},
+          onConnect: () => {},
+          onTest: () => {},
+        }),
+    });
+    const screenHarness = harness(screenApp);
+    try {
+      screenHarness.assertText("Memdb");
+    } finally {
+      screenHarness.close();
+    }
   } finally {
     h.close();
   }
