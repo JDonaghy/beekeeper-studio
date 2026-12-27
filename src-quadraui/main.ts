@@ -871,8 +871,10 @@ class BeekeeperQuadraui {
   private _closeTabAt(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
     this.tabs.splice(index, 1);
-    if (this.activeTabIndex > index || this.activeTabIndex >= this.tabs.length) {
-      this.activeTabIndex = Math.max(0, Math.min(this.activeTabIndex, this.tabs.length - 1));
+    if (this.activeTabIndex > index) {
+      this.activeTabIndex -= 1;
+    } else if (this.activeTabIndex >= this.tabs.length) {
+      this.activeTabIndex = Math.max(0, this.tabs.length - 1);
     }
   }
 
@@ -895,7 +897,7 @@ class BeekeeperQuadraui {
     this.activeTabIndex = 0;
   }
 
-  /** The context menu's "Close Tabs to Right": every tab after `index` closes; `index` itself stays, becoming the active tab if it wasn't already. */
+  /** The context menu's "Close Tabs to Right": every tab after `index` closes; `index` itself stays. The active tab stays the active tab unless it was one of the closed tabs, in which case `index` becomes active. */
   private _closeTabsToRight(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
     this.tabs = this.tabs.slice(0, index + 1);

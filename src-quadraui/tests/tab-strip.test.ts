@@ -137,6 +137,67 @@ test("the tab strip's own close button and Ctrl+W both close a tab", async () =>
   }
 });
 
+test("closing a tab to the left of a non-last active tab keeps the same tab active", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    await connect(bq, h);
+    h.clickText("+");
+    h.clickText("+");
+    h.clickText("+");
+    h.refresh();
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3", "Query 4"]);
+
+    // Activate "Query 3" (index 2), then close "Query 1" (index 0), to its
+    // left. "Query 3" should stay active at its new index, 1 -- not get
+    // bumped onto whatever now sits at index 2 ("Query 4").
+    h.find({ id: "tabs" }).tabs[2].click();
+    h.refresh();
+    assert.equal(bq.activeTabIndex, 2);
+
+    h.find({ id: "tabs" }).tabs[0].close();
+    h.refresh();
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 2", "Query 3", "Query 4"]);
+    assert.equal(bq.activeTabIndex, 1);
+    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query 3");
+  } finally {
+    h.close();
+  }
+});
+
+test("Close Tabs to Right re-activates index only when the active tab was one of the closed ones", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    await connect(bq, h);
+    h.clickText("+");
+    h.clickText("+");
+    h.clickText("+");
+    h.refresh();
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3", "Query 4"]);
+
+    // Activate "Query 2" (index 1), then Close Tabs to Right of "Query 3"
+    // (index 2): the active tab ("Query 2") is to the left of index and
+    // wasn't closed, so it should still be active afterwards.
+    h.find({ id: "tabs" }).tabs[1].click();
+    h.refresh();
+    assert.equal(bq.activeTabIndex, 1);
+
+    h.rightClickText("Query 3");
+    h.refresh();
+    h.clickText("Close Tabs to Right");
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3"]);
+    assert.equal(bq.activeTabIndex, 1);
+    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query 2");
+  } finally {
+    h.close();
+  }
+});
+
 test("middle-click closes a tab, and Ctrl+T opens a fresh query tab", async () => {
   const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
   await bq.ready;

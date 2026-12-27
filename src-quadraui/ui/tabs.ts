@@ -620,7 +620,7 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onMiddleClick: (index: number) => void;
 }
 
-/** A query tab's own icon, picked by `tab.kind`/`TableTab.entityKind` -- `ui/icons.ts`'s own `TAB_ICONS`, index-aligned onto `Tabs`'s own `tabs` array through each `Tab`'s own `icon`. */
+/** Each tab's own icon, picked by `tab.kind`/`TableTab.entityKind` -- `ui/icons.ts`'s own `TAB_ICONS`, index-aligned onto `Tabs`'s own `tabs` array through each `Tab`'s own `icon`. */
 function tabIcon(tab: TabModel) {
   if (tab.kind === "query") return TAB_ICONS.query;
   return TAB_ICONS[tab.entityKind];
