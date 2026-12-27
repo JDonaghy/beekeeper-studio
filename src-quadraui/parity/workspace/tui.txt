@@ -36,5 +36,5 @@
    │                                 │                                                             │
    │                                 │                                                             │
    │                                 ╰─────────────────────────────────────────────────────────────╯
- S │                                  5 rows    11 ms                                     [ Export ]
-Query OKSQLITE                                                                         5 row(s)11 ms
+ S │                                  5 rows    5 ms                                      [ Export ]
+Query OKSQLITE                                                                          5 row(s)5 ms

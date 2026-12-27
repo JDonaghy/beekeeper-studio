@@ -3,7 +3,7 @@
  D │ TABLES                          Query 1× customers×                                          + 
  Q │[Filter                        ]                                                                
  H │                                                                                                
-   │                                 [Enter Value                                                  ]
+   │                                  id ▾          equals ▾                [Enter Value           ]
    │                                 [ Raw ][ + ][ Filter ]                                         
    │                                 ╭─────────────────────────────────────────────────────────────╮
    │                                 │ 🔑id (INTEGE │ name (TEXT)   │ email (TEXT) │ created_at (T │
@@ -36,5 +36,5 @@
    │                                 │                                                             │
    │                                 │                                                             │
    │                                 ╰─────────────────────────────────────────────────────────────╯
- S │                                 [ < ] 1-5 of 5   [ > ]                              [ Refresh ]
+ S │                                  50 ▾   [ < ] 1-5 of 5   [ > ]                      [ Refresh ]
 Query OKSQLITE                                                                              5 row(s)

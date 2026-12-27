@@ -153,8 +153,12 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     // close to the ~200 a naive whole-table load would need.
     assert.ok(calls.length <= 5, `fetched ${calls.length} pages, expected only a few`);
 
-    // A header click re-sorts from the top with `orderBy`, resetting the window.
-    h.clickText("x");
+    // A header click re-sorts from the top with `orderBy`, resetting the
+    // window. The filter bar's own field `Select` now paints this same
+    // column's name too (`x ▾`, above the grid), so `"x"` painted a second,
+    // earlier time on the frame than the header -- `nth: 1` picks the
+    // header itself.
+    h.clickText("x", 1);
     await bq.app.drain(5000);
     h.refresh();
     const sortCall = calls[calls.length - 1];
@@ -163,7 +167,7 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     h.assertText("row0");
 
     // A second click on the same header toggles to descending.
-    h.clickText("x");
+    h.clickText("x", 1);
     await bq.app.drain(5000);
     h.refresh();
     const descCall = calls[calls.length - 1];
@@ -286,6 +290,12 @@ test("the filter bar narrows the rows through selectTop, in both builder and raw
     const tableTab = bq.tabs[bq.activeTabIndex];
     h.assertText("nut", "bolt", "washer", "screw");
 
+    // The builder row's column/operator `Select`s paint their current
+    // choice -- not just focusable and steppable with the keyboard, but
+    // actually visible, the gap a prior review caught (`size: "content"`
+    // painted a zero-width `Select` on the TUI backend).
+    h.assertText("equals");
+
     // Builder mode (the default): column `id` -> `price`, operator `=` -> `>`, value "0.6".
     h.find({ id: `${tableTab.id}:filter:row:0:field` }).focus();
     h.press("Down"); // id -> name
@@ -344,6 +354,10 @@ test("the paging footer pages forwards and backwards, and refresh re-requests th
     const tableTab = bq.tabs[bq.activeTabIndex];
     assert.deepEqual(calls, [{ offset: 0, limit: 50, orderBy: undefined }]);
     h.assertText("row0", "row1");
+
+    // The footer's page-size `Select` paints its current choice, not just a
+    // zero-width widget a user can't see or pick from.
+    h.assertText("50");
 
     // Forwards: one `pageSize`-wide (50) step.
     h.find({ id: `${tableTab.id}:footer:next` }).click();

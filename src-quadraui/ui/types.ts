@@ -29,13 +29,6 @@ export interface QueryTab {
 }
 
 /**
- * One open table tab: the rows it currently has loaded are a slice of the
- * real table, `rows[0]` sitting at absolute index `windowStart` -- the
- * shell never holds the whole table, only whatever page the results
- * `Table` last asked for (`DbService.selectTop`, windowed through
- * `items_window`/`RowsRequested`).
- */
-/**
  * One row filter builder row, awaiting a wire id of its own -- the UI
  * state `ui/tabs.ts`'s own filter bar edits; `main.ts`'s own
  * `_tableFilterClauses` turns the committed set into the `FilterClause[]`
@@ -50,6 +43,13 @@ export interface BuilderFilterRow {
   op: "AND" | "OR";
 }
 
+/**
+ * One open table tab: the rows it currently has loaded are a slice of the
+ * real table, `rows[0]` sitting at absolute index `windowStart` -- the
+ * shell never holds the whole table, only whatever page the results
+ * `Table` last asked for (`DbService.selectTop`, windowed through
+ * `items_window`/`RowsRequested`).
+ */
 export interface TableTab {
   kind: "table";
   id: string;

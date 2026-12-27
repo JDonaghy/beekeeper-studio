@@ -52,6 +52,22 @@ const INITIAL_TABLE_PAGE_SIZE = 50;
 const PAGE_SIZE_CHOICES = [50, 100, 200, 500, 1000];
 
 /**
+ * A standalone `Select`'s `size: "content"` resolves to zero width on the
+ * TUI backend -- confirmed against `parity/table-tab/tui.txt`, where every
+ * `Select` below painted nothing at all while the `Button`s and `TextField`
+ * beside them, sized the same way, painted fine. Every `Select` below sizes
+ * itself explicitly instead, from its widest choice: `SizeSpec`'s own doc
+ * says a TUI cell is 8 portable pixels wide, so `maxLen * 8` covers the
+ * text and `SELECT_CHROME_PX` covers the border and dropdown arrow a real
+ * backend draws around it.
+ */
+const SELECT_CHROME_PX = 32;
+function selectWidthPx(choices: string[]): number {
+  const maxLen = choices.reduce((max, choice) => Math.max(max, choice.length), 0);
+  return maxLen * 8 + SELECT_CHROME_PX;
+}
+
+/**
  * The row filter builder's own comparison operators -- `TableFilterSymbols`
  * (`apps/studio/src/lib/db/types.ts`), trimmed to the `'standard'`-type
  * subset every driver this fork supports (SQLite, Postgres) accepts the
@@ -325,8 +341,8 @@ function columnHeaderTitle(name: string, columnInfo: ColumnInfo[]): string {
 
 /** A table tab's own filter-bar/paging-footer handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
 interface TableTabHandlers {
-  onRowsRequested: (start: number, count: number) => void;
-  onSort: (col: number, ascending: boolean) => void;
+  onRowsRequested: (start: number, count: number) => Promise<void> | void;
+  onSort: (col: number, ascending: boolean) => Promise<void> | void;
   onFilterModeToggle: () => void;
   onFilterFieldChange: (rowIndex: number, field: string) => void;
   onFilterOpChange: (rowIndex: number, type: string) => void;
@@ -335,11 +351,11 @@ interface TableTabHandlers {
   onFilterAddRow: () => void;
   onFilterRemoveRow: (rowIndex: number) => void;
   onFilterRawChange: (value: string) => void;
-  onFilterApply: () => void;
-  onPageSizeChange: (size: number) => void;
-  onPagePrev: () => void;
-  onPageNext: () => void;
-  onRefresh: () => void;
+  onFilterApply: () => Promise<void> | void;
+  onPageSizeChange: (size: number) => Promise<void> | void;
+  onPagePrev: () => Promise<void> | void;
+  onPageNext: () => Promise<void> | void;
+  onRefresh: () => Promise<void> | void;
 }
 
 /** One `RowFilterBuilder`/`BuilderFilter.vue` row: an AND/OR conjunction (every row but the first), a column `Select`, an operator `Select` and a value `TextField` -- disabled for a null-check operator, since `=`/`like`/... both document and `local-db.ts`'s own `normalizeFilters` enforce that a null check takes no comparison value. */
@@ -356,7 +372,7 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
       Select(["AND", "OR"], {
         id: `${tab.id}:filter:row:${index}:conj`,
         selectedIdx: row.op === "OR" ? 1 : 0,
-        size: "content",
+        size: selectWidthPx(["AND", "OR"]),
         onChange: (idx: number) => handlers.onFilterConjChange(index, idx === 1 ? "OR" : "AND"),
       }),
     );
@@ -365,7 +381,7 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
     Select(tab.columns, {
       id: `${tab.id}:filter:row:${index}:field`,
       selectedIdx: colIdx,
-      size: "content",
+      size: selectWidthPx(tab.columns),
       onChange: (idx: number) => handlers.onFilterFieldChange(index, tab.columns[idx]),
     }),
     Select(
@@ -373,7 +389,7 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
       {
         id: `${tab.id}:filter:row:${index}:op`,
         selectedIdx: opIdx,
-        size: "content",
+        size: selectWidthPx(FILTER_OPERATORS.map((o) => o.label)),
         onChange: (idx: number) => handlers.onFilterOpChange(index, FILTER_OPERATORS[idx].value),
       },
     ),
@@ -443,10 +459,11 @@ function renderFilterBar(tab: TableTab, handlers: TableTabHandlers) {
 
 /**
  * `TableTable.vue`'s own pagination bar, pinned under the results grid:
- * the page-size `Select`, First/Prev/Next/Last-shaped position controls
- * (plain `<`/`>` buttons -- a `Table`'s own `window`/`RowsRequested`
- * protocol, not a page index, is this shell's unit of paging, so there's
- * no page-number field to jump to directly) and a Refresh button.
+ * the page-size `Select`, Prev/Next position controls (plain `<`/`>`
+ * buttons -- a `Table`'s own `window`/`RowsRequested` protocol, not a page
+ * index, is this shell's unit of paging, so there's no page-number field to
+ * jump to directly, and nothing First/Last-shaped either) and a Refresh
+ * button.
  * `windowStart`/`rows.length`/`rowCount` give the 1-based "51-100 of
  * 10,000" position text `TableLength.vue`'s own row shows; `rowCount`
  * reads "?" until the driver's first reply names it.
@@ -463,7 +480,7 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
         {
           id: `${tab.id}:footer:page-size`,
           selectedIdx: Math.max(PAGE_SIZE_CHOICES.indexOf(tab.pageSize), 0),
-          size: "content",
+          size: selectWidthPx(PAGE_SIZE_CHOICES.map(String)),
           onChange: (idx: number) => handlers.onPageSizeChange(PAGE_SIZE_CHOICES[idx]),
         },
       ),
@@ -521,8 +538,8 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
 interface TabsAreaHandlers extends QueryTabHandlers {
   onActivate: (index: number) => void;
   onNewTab: () => void;
-  onRowsRequested: (tabId: string, start: number, count: number) => void;
-  onSort: (tabId: string, col: number, ascending: boolean) => void;
+  onRowsRequested: (tabId: string, start: number, count: number) => Promise<void> | void;
+  onSort: (tabId: string, col: number, ascending: boolean) => Promise<void> | void;
   onFilterModeToggle: (tabId: string) => void;
   onFilterFieldChange: (tabId: string, rowIndex: number, field: string) => void;
   onFilterOpChange: (tabId: string, rowIndex: number, type: string) => void;
@@ -531,11 +548,11 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onFilterAddRow: (tabId: string) => void;
   onFilterRemoveRow: (tabId: string, rowIndex: number) => void;
   onFilterRawChange: (tabId: string, value: string) => void;
-  onFilterApply: (tabId: string) => void;
-  onPageSizeChange: (tabId: string, size: number) => void;
-  onPagePrev: (tabId: string) => void;
-  onPageNext: (tabId: string) => void;
-  onRefresh: (tabId: string) => void;
+  onFilterApply: (tabId: string) => Promise<void> | void;
+  onPageSizeChange: (tabId: string, size: number) => Promise<void> | void;
+  onPagePrev: (tabId: string) => Promise<void> | void;
+  onPageNext: (tabId: string) => Promise<void> | void;
+  onRefresh: (tabId: string) => Promise<void> | void;
 }
 
 function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers) {
