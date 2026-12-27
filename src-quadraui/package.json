@@ -4,7 +4,8 @@
   "version": "0.0.1",
   "description": "Milestone 1: quadraui UI shell for beekeeper-studio, connect+query+grid against SQLite and PostgreSQL.",
   "dependencies": {
-    "@quadraui/node": "^0.24.0"
+    "@quadraui/node": "^0.24.0",
+    "sql-formatter": "15.9.0"
   },
   "devDependencies": {
     "postcss-safe-parser": "^7.1.0",

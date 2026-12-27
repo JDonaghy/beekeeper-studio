@@ -3,10 +3,12 @@
 // -- once a connection succeeds -- the shell's own chrome takes over:
 // an activity bar (`ui/shell.ts`'s panels -- Tables, Saved Queries, Run
 // History, Settings), a sidebar body per panel (`ui/sidebar.ts`), a main
-// area of query tabs (a SQL CodeEditor over a results Table, Ctrl+Enter
-// or Run to execute), a status bar (connection name/type, row count,
-// query time) and a menu bar (just the entries that already work: New
-// Tab, Run, Quit, View > Toggle Sidebar, View > Theme).
+// area of query tabs (`ui/tabs.ts`: a toolbar -- Save, Run with a "Run
+// current"/"Run selection" dropdown, Format -- over a SQL CodeEditor, over
+// a results area with one result per statement, Ctrl+Enter or Run to
+// execute), a status bar (connection name/type, row count, query time) and
+// a menu bar (just the entries that already work: New Tab, Run, Quit,
+// View > Toggle Sidebar, View > Theme).
 //
 // The theme applied is one of `ui/themes.generated.ts`'s `THEMES` --
 // generated from Beekeeper's own `apps/studio/public/themes/*/style.css`
@@ -46,6 +48,9 @@ const { renderMenuBar } = require("./ui/menubar.ts");
 const { BOTTOM_SETTINGS, PANEL_HISTORY, PANEL_QUERIES, PANEL_TABLES, shellConfig } = require("./ui/shell.ts");
 const { DEFAULT_THEME_ID, THEMES } = require("./ui/themes.generated.ts") as { DEFAULT_THEME_ID: string; THEMES: ThemeEntry[] };
 const { applyFonts } = require("./ui/fonts.ts");
+const { cell } = require("./ui/util.ts");
+const { posToOffset, splitStatements, statementAt } = require("./ui/sql-split.ts");
+const { format: formatSql } = require("sql-formatter");
 
 // tsx hooks plain `require()` of `.ts` files and can wrap CJS
 // `module.exports` in `{ __esModule, default }`, so read the export from
@@ -402,38 +407,137 @@ class BeekeeperQuadraui {
     this.activeTabIndex = this.tabs.length - 1;
   }
 
-  private _runTab(index: number): Promise<void> {
+  /**
+   * Runs `sql` against `tab`, filling its `results` (one entry per
+   * statement `sql` turned out to hold -- `DbSession.query`'s own doc) or
+   * its `error`, whichever the run actually produced. Every "Run"/"Run
+   * current"/"Run selection" path funnels through this one method so they
+   * all land in the same place in the tab's own state.
+   */
+  private _runSql(index: number, sql: string): Promise<void> {
     const tab = this.tabs[index];
     if (!tab || tab.kind !== "query") return Promise.resolve();
     if (!this.session) {
       this.status = "Not connected";
       return Promise.resolve();
     }
+    if (!sql.trim()) {
+      this.status = "Nothing to run";
+      return Promise.resolve();
+    }
     this.status = "Running...";
-    const sql = tab.doc.getText();
     const start = Date.now();
     return this.session
       .query(sql)
       .then((results) => {
-        const result = results[0];
         tab.queryMs = Date.now() - start;
-        if (!result) {
-          tab.columns = [];
-          tab.rows = [];
-          tab.rowCount = 0;
-          this.status = "No result";
-          return;
-        }
-        tab.columns = result.columns;
-        tab.rows = result.rows as CellValue[][];
-        tab.rowCount = result.rowCount;
+        tab.error = null;
+        tab.results = results.map((r) => ({ columns: r.columns, rows: r.rows as CellValue[][], rowCount: r.rowCount }));
+        tab.activeResultIndex = 0;
         // Not "N row(s)" here too -- the status bar's own right side
         // already shows that for the active tab (see renderStatusBar).
         this.status = "Query OK";
       })
       .catch((err: Error) => {
+        tab.queryMs = Date.now() - start;
+        tab.error = err.message;
+        tab.results = [];
         this.status = `Query failed: ${err.message}`;
       });
+  }
+
+  /** The toolbar's primary Run action, and the menu bar's/Ctrl+Enter's "run the whole buffer" twin. */
+  private _runTab(index: number): Promise<void> {
+    const tab = this.tabs[index];
+    if (!tab || tab.kind !== "query") return Promise.resolve();
+    return this._runSql(index, tab.doc.getText());
+  }
+
+  /** "Run current": the statement `ui/sql-split.ts`'s own naive splitter finds the cursor sitting inside. */
+  private _runCurrentStatement(index: number): Promise<void> {
+    const tab = this.tabs[index];
+    if (!tab || tab.kind !== "query") return Promise.resolve();
+    const text = tab.doc.getText();
+    const statement = statementAt(splitStatements(text), posToOffset(text, tab.doc.getSelection().head));
+    if (!statement) {
+      this.status = "No statement to run";
+      return Promise.resolve();
+    }
+    return this._runSql(index, statement.text);
+  }
+
+  /** "Run selection": the editor's own selected text, verbatim -- a collapsed selection (just a cursor) has nothing to run. */
+  private _runSelection(index: number): Promise<void> {
+    const tab = this.tabs[index];
+    if (!tab || tab.kind !== "query") return Promise.resolve();
+    const selection = tab.doc.getSelection();
+    if (selection.anchor.line === selection.head.line && selection.anchor.col === selection.head.col) {
+      this.status = "No selection to run";
+      return Promise.resolve();
+    }
+    const text = tab.doc.getText();
+    const from = posToOffset(text, selection.anchor);
+    const to = posToOffset(text, selection.head);
+    return this._runSql(index, text.slice(Math.min(from, to), Math.max(from, to)));
+  }
+
+  /** Formats `tab`'s whole buffer in place with `sql-formatter`, same as Beekeeper's own "Open Query Formatter" (the toolbar's Format button, rather than a modal, at this tier -- see `ui/tabs.ts`'s own doc on the toolbar's scope). */
+  private _formatTab(index: number): void {
+    const tab = this.tabs[index];
+    if (!tab || tab.kind !== "query") return;
+    try {
+      tab.doc.setText(formatSql(tab.doc.getText(), { language: "sql" }));
+    } catch (err) {
+      this.status = `Format failed: ${(err as Error).message}`;
+    }
+  }
+
+  /**
+   * The toolbar's Save button. No saved-query store exists in this tier
+   * yet (persistence is its own kind of I/O, needing its own `services/`
+   * interface per the root CLAUDE.md) -- an honest placeholder, the same
+   * convention `_onShellEvent`'s Settings branch follows, rather than a
+   * fake save.
+   */
+  private _saveTab(_index: number): void {
+    this.status = "Save (not wired yet)";
+  }
+
+  /** A query tab's toolbar: `${tabId}:save`/`${tabId}:run`/`${tabId}:format`, the `Group` children `ui/tabs.ts`'s own `renderQueryToolbar` built. */
+  private _onToolbarAction(tabId: string, actionId: string): Promise<void> | void {
+    const index = this.tabs.findIndex((t) => t.id === tabId);
+    if (index === -1) return;
+    if (actionId === `${tabId}:save`) return this._saveTab(index);
+    if (actionId === `${tabId}:run`) return this._runTab(index);
+    if (actionId === `${tabId}:format`) return this._formatTab(index);
+  }
+
+  /**
+   * The Run button's own chevron (`MenuButton`): opens the "Run current"/
+   * "Run selection" dropdown as a `"context_menu"` overlay -- a
+   * `MenuButton`'s own `menu` field paints nothing on its own, see
+   * `ui/tabs.ts`'s own doc on `renderQueryToolbar`. Each item's own id is
+   * handled in `_onEditorKey`'s `ContextMenuItemActivated` branch once it's
+   * picked.
+   */
+  private _onRunMenu(tabId: string): void {
+    this.app.actions.showOverlay(
+      "context_menu",
+      {
+        items: [
+          { id: `${tabId}:run-current`, label: cell("Run current") },
+          { id: `${tabId}:run-selection`, label: cell("Run selection") },
+        ],
+      },
+      { x: 0, y: 0 },
+    );
+  }
+
+  /** A click on the results area's own per-statement tab strip (`ui/tabs.ts`'s `renderResultsArea`), for a multi-statement run. */
+  private _onResultActivate(tabId: string, index: number): void {
+    const tab = this.tabs.find((t) => t.id === tabId);
+    if (!tab || tab.kind !== "query") return;
+    tab.activeResultIndex = index;
   }
 
   private _onMenuActivate(itemId: string): Promise<void> | void {
@@ -453,12 +557,30 @@ class BeekeeperQuadraui {
     }
   }
 
+  /** The Run dropdown's own "Run current"/"Run selection" picks -- see `_onRunMenu`'s own doc. `id` is `${tabId}:run-current`/`${tabId}:run-selection`; the tab is whichever one's id this prefixes. */
+  private _onRunMenuPick(id: string): Promise<void> | void {
+    const suffix = id.endsWith(":run-current") ? ":run-current" : id.endsWith(":run-selection") ? ":run-selection" : null;
+    if (!suffix) return;
+    const tabId = id.slice(0, -suffix.length);
+    const index = this.tabs.findIndex((t) => t.id === tabId);
+    if (index === -1) return;
+    return suffix === ":run-current" ? this._runCurrentStatement(index) : this._runSelection(index);
+  }
+
   // A `CodeEditor`'s keystrokes aren't routed through the typed dispatch
   // the way a focused `Tree`/`List`/`Table` row's are -- its own doc says
   // to forward every event from `onEvent` into the focused tab's
   // `Document.handleKey` instead. Ctrl+Enter is claimed here first, ahead
-  // of the editor, as the keyboard twin of each tab's own Run button.
+  // of the editor, as the keyboard twin of each tab's own Run button. A
+  // `ContextMenuItemActivated` is the Run dropdown's own pick (see
+  // `_onRunMenu`) -- a top-level event like this one regardless of what's
+  // focused, since the overlay that produced it already closed by the time
+  // it fires.
   private _onEditorKey(event: unknown): boolean | void {
+    const obj = event as Record<string, unknown>;
+    if ("ContextMenuItemActivated" in obj) {
+      return this._onRunMenuPick(obj.ContextMenuItemActivated as string);
+    }
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;
     const index = this.tabs.findIndex((tab) => tab.kind === "query" && `${tab.id}:editor` === focusedId);
@@ -549,10 +671,12 @@ class BeekeeperQuadraui {
 
     return renderTabsArea(this.tabs, this.activeTabIndex, {
       onActivate: (i: number) => (this.activeTabIndex = i),
-      onRun: (i: number) => this._runTab(i),
       onNewTab: () => this._newTab(),
       onRowsRequested: (tabId: string, start: number, count: number) => this._onTableRowsRequested(tabId, start, count),
       onSort: (tabId: string, col: number, ascending: boolean) => this._onTableSort(tabId, col, ascending),
+      onToolbarAction: (tabId: string, actionId: string) => this._onToolbarAction(tabId, actionId),
+      onRunMenu: (tabId: string) => this._onRunMenu(tabId),
+      onResultActivate: (tabId: string, index: number) => this._onResultActivate(tabId, index),
     });
   }
 }

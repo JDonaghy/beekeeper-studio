@@ -1,12 +1,25 @@
-// The main area: one `Tabs` strip. A query tab is a SQL `CodeEditor` above
-// a results `Table` in a vertical `Split`; a table tab (opened from the
+// The main area: one `Tabs` strip. A query tab is `TabQueryEditor.vue`'s
+// own shape: a toolbar (Save, Run with a "Run current"/"Run selection"
+// dropdown, Format) above a SQL `CodeEditor`, in a vertical `Split` against
+// a results area below -- one result `Table` per statement a script ran,
+// each with its own row-count/time footer, or an empty/error placeholder
+// before the first run/after a failed one. A table tab (opened from the
 // sidebar, see ui/sidebar.ts) is just the results `Table`, windowed through
 // `items_window`/`RowsRequested` so the shell never holds more than the
 // page the widget last asked for. A "+" segment at the right end of the
-// strip opens a fresh query tab, as in the Electron app. A per-tab Run
-// button and Ctrl+Enter (wired in main.ts's own `onEvent`, since a
+// strip opens a fresh query tab, as in the Electron app. The toolbar's own
+// Run button and Ctrl+Enter (wired in main.ts's own `onEvent`, since a
 // `CodeEditor` keystroke isn't dispatched the way a `Tree`/`List` row is)
 // both run that tab's own editor text.
+//
+// Known quadraui gaps this tab lives with rather than working around (file
+// against JDonaghy/quadraui instead, per the root CLAUDE.md):
+// - the editor pane paints with no border of its own (needs #3649);
+// - the toolbar's buttons paint flush against each other -- `itemGap` only
+//   spaces top-level `ToolbarStrip` items, not a `Group`'s own children
+//   (needs #3394);
+// - there's no autocomplete popup yet (needs #3837; autocomplete behaviour
+//   itself is a separate concern from this tab's own layout).
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
 // height when its own `size` is omitted, the same as the sibling it sits
@@ -16,10 +29,10 @@
 // `size: "content"` (its own natural height) so the sibling that should
 // grow gets the rest.
 
-import type { QueryTab, Tab as TabModel, TableTab } from "./types.ts";
+import type { QueryResultSet, QueryTab, Tab as TabModel, TableTab } from "./types.ts";
 import type { CellValue } from "../services/db.ts";
 
-const { Button, Column, CodeEditor, Document, Row, Split, Tab, Table, Tabs } = require("@quadraui/node/app");
+const { Button, Column, CodeEditor, Document, Row, Split, Tab, Table, Text, TextDisplay, ToolbarStrip, Tabs } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
 
 const NEW_TAB_ID = "tabs:new";
@@ -29,9 +42,9 @@ const INITIAL_TABLE_PAGE_SIZE = 50;
 
 /**
  * A fresh query tab: its own editor session (SQL-highlighted, VS-Code
- * keymap) and an empty result set. `id` is the caller's -- kept stable
- * across the tabs a whole run opens, since two `BeekeeperQuadraui`
- * instances in the same test process must not collide on a shared counter.
+ * keymap) and no results yet. `id` is the caller's -- kept stable across
+ * the tabs a whole run opens, since two `BeekeeperQuadraui` instances in
+ * the same test process must not collide on a shared counter.
  */
 function createQueryTab(id: string, title: string, text = ""): QueryTab {
   return {
@@ -39,10 +52,10 @@ function createQueryTab(id: string, title: string, text = ""): QueryTab {
     id,
     title,
     doc: new Document(text, "vscode", "sql"),
-    columns: [],
-    rows: [],
-    rowCount: null,
+    results: [],
+    activeResultIndex: 0,
     queryMs: null,
+    error: null,
   };
 }
 
@@ -74,27 +87,153 @@ function toTableRows(rows: CellValue[][]) {
   }));
 }
 
-function renderQueryTabContent(tab: QueryTab, onRun: () => void) {
-  const tableColumns = tab.columns.length ? tab.columns.map((title) => ({ title })) : [{ title: "(no results yet)" }];
-  const tableRows = toTableRows(tab.rows);
-  // The Run button lives inside the editor pane (alongside the
-  // `CodeEditor`) rather than in a `Row` wrapped around the whole `Split`,
-  // so the `Split`'s own two children are the editor pane and the results
-  // `Table` directly -- each one a plain `size: "EqualShare"` sibling of
-  // the other, with no extra `Column` level for a row's `size: "content"`
-  // to need repeating on.
-  const editorPane = Column(
+/** A query tab's own toolbar handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
+interface QueryTabHandlers {
+  onToolbarAction: (tabId: string, actionId: string) => void;
+  onRunMenu: (tabId: string) => void;
+  onResultActivate: (tabId: string, index: number) => void;
+}
+
+function toolbarAction(id: string, label: string, extra: Record<string, unknown> = {}) {
+  return { Action: { id, label, ...extra } };
+}
+
+/**
+ * `TabQueryEditor.vue`'s own toolbar: Save, a primary Run action, a
+ * chevron `MenuButton` opening "Run current"/"Run selection" (`main.ts`'s
+ * own `onMenu` handler opens it via `QuiAppActions.showOverlay`, the same
+ * `"context_menu"` overlay a right-click uses -- a `MenuButton`'s own
+ * `menu` field paints nothing on its own without that call), and Format.
+ *
+ * The chevron is a top-level `ToolbarStrip` item, not a third child of the
+ * Save/Run `Group` it sits beside: nested inside a `Group`, a
+ * `MenuButton`'s own label paints as a blank slot (confirmed against
+ * `@quadraui/node` 0.24 -- file against JDonaghy/quadraui, this is exactly
+ * the kind of widget gap the root CLAUDE.md says not to work around here).
+ * A second `Group` for Format alone keeps every button's own bracket
+ * touching its neighbour's the way Beekeeper's `x-buttons` do, with the
+ * chevron landing immediately after Run either way.
+ */
+function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
+  return ToolbarStrip(
     [
-      Row([Button("Run", { id: `${tab.id}:run`, onClick: onRun })], { size: "content" }),
-      CodeEditor(tab.doc, { id: `${tab.id}:editor`, size: "EqualShare" }),
+      {
+        Group: {
+          id: `${tab.id}:toolbar:run-group`,
+          exclusive: false,
+          items: [toolbarAction(`${tab.id}:save`, "Save"), toolbarAction(`${tab.id}:run`, "Run", { spec: { label: "Run", variant: "Primary" } })],
+        },
+      },
+      {
+        MenuButton: {
+          id: `${tab.id}:run-menu`,
+          label: "\u25be",
+          menu: [
+            { id: `${tab.id}:run-current`, label: cell("Run current") },
+            { id: `${tab.id}:run-selection`, label: cell("Run selection") },
+          ],
+        },
+      },
+      {
+        Group: {
+          id: `${tab.id}:toolbar:format-group`,
+          exclusive: false,
+          items: [toolbarAction(`${tab.id}:format`, "Format")],
+        },
+      },
+    ],
+    {
+      id: `${tab.id}:toolbar`,
+      size: "content",
+      onClick: (id: string) => handlers.onToolbarAction(tab.id, id),
+      onMenu: () => handlers.onRunMenu(tab.id),
+    },
+  );
+}
+
+/** One statement's results `Table`, styled like Beekeeper's own result grid (bordered, striped rows). */
+function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number) {
+  const tableColumns = result.columns.length ? result.columns.map((title) => ({ title })) : [{ title: "(no columns)" }];
+  return Table(tableColumns, toTableRows(result.rows), {
+    id: `${tab.id}:results:${resultIndex}`,
+    size: "EqualShare",
+    bordered: true,
+    striped: true,
+  });
+}
+
+/** `QueryEditorStatusBar.vue`'s own row-count/time bar, pinned under the active result `Table`. `Export` has no backing service yet (a new kind of I/O gets its own `services/` interface, per the root CLAUDE.md) -- an honest disabled placeholder rather than a fake download. */
+function renderResultsFooter(tab: QueryTab, result: QueryResultSet) {
+  const rowWord = result.rowCount === 1 ? "row" : "rows";
+  return Row(
+    [
+      Text(` ${result.rowCount} ${rowWord} `, { size: "content" }),
+      Text(tab.queryMs !== null ? ` ${tab.queryMs} ms ` : "", { size: "content" }),
+      Text("", { size: "EqualShare" }),
+      Button("Export", { id: `${tab.id}:export`, size: "content", disabled: true, tooltip: "Export isn't wired up yet" }),
+    ],
+    { size: "content" },
+  );
+}
+
+/** A plain, unstyled `StyledSpan` -- `TextDisplayLine.spans`' own element shape, one level flatter than `cell()`'s `StyledText` (a `Table`/menu-item label wraps a `spans` array; a `TextDisplay` line already is one). */
+function span(text: string) {
+  return { text, fg: null, bg: null };
+}
+
+/** Beekeeper's own "nothing run yet" placeholder, before a query tab's first run. */
+function renderEmptyResults() {
+  return Column([TextDisplay([{ spans: [span(" No results yet.")] }])], { size: "EqualShare" });
+}
+
+/** A failed run, inline in the results area the way `ErrorAlert.vue` shows it -- a single `Error`-decorated line rather than a result table. */
+function renderQueryError(message: string) {
+  return Column([TextDisplay([{ spans: [span(` Query failed: ${message}`)], decoration: "Error" }])], { size: "EqualShare" });
+}
+
+/**
+ * The results area below a query tab's editor: the empty placeholder
+ * before any run, the inline error after a failed one, a single result
+ * `Table` and footer for a one-statement run, or one result `Table` per
+ * statement (each its own tab, `QueryTab.activeResultIndex` picking which)
+ * for a multi-statement script -- Beekeeper's own result-selector dropdown
+ * reshaped as a tab strip, which this shell already has a widget for.
+ */
+function renderResultsArea(tab: QueryTab, handlers: QueryTabHandlers) {
+  if (tab.error) return renderQueryError(tab.error);
+  if (tab.results.length === 0) return renderEmptyResults();
+  if (tab.results.length === 1) {
+    const result = tab.results[0];
+    return Column([renderResultTable(tab, result, 0), renderResultsFooter(tab, result)], { size: "EqualShare" });
+  }
+  const activeIndex = tab.activeResultIndex < tab.results.length ? tab.activeResultIndex : 0;
+  const resultTabs = tab.results.map((result, i) =>
+    Tab(renderResultTable(tab, result, i), { title: `Result ${i + 1}`, id: `${tab.id}:result-tab:${i}` }),
+  );
+  return Column(
+    [
+      Tabs(resultTabs, {
+        id: `${tab.id}:result-tabs`,
+        activeIndex,
+        onActivate: (i: number) => handlers.onResultActivate(tab.id, i),
+        size: "EqualShare",
+      }),
+      renderResultsFooter(tab, tab.results[activeIndex]),
     ],
     { size: "EqualShare" },
   );
-  return Split(
-    editorPane,
-    Table(tableColumns, tableRows, { id: `${tab.id}:results`, size: "EqualShare" }),
-    { id: `${tab.id}:split`, orientation: "vertical", size: "EqualShare" },
+}
+
+function renderQueryTabContent(tab: QueryTab, handlers: QueryTabHandlers) {
+  const editorPane = Column(
+    [renderQueryToolbar(tab, handlers), CodeEditor(tab.doc, { id: `${tab.id}:editor`, size: "EqualShare" })],
+    { size: "EqualShare" },
   );
+  return Split(editorPane, renderResultsArea(tab, handlers), {
+    id: `${tab.id}:split`,
+    orientation: "vertical",
+    size: "EqualShare",
+  });
 }
 
 function renderTableTabContent(
@@ -118,23 +257,22 @@ function renderTableTabContent(
   });
 }
 
-interface TabsAreaHandlers {
+interface TabsAreaHandlers extends QueryTabHandlers {
   onActivate: (index: number) => void;
-  onRun: (index: number) => void;
   onNewTab: () => void;
   onRowsRequested: (tabId: string, start: number, count: number) => void;
   onSort: (tabId: string, col: number, ascending: boolean) => void;
 }
 
 function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers) {
-  const tabSpecs = tabs.map((tab, i) => {
+  const tabSpecs = tabs.map((tab) => {
     const content =
       tab.kind === "table"
         ? renderTableTabContent(tab, {
             onRowsRequested: (start: number, count: number) => handlers.onRowsRequested(tab.id, start, count),
             onSort: (col: number, ascending: boolean) => handlers.onSort(tab.id, col, ascending),
           })
-        : renderQueryTabContent(tab, () => handlers.onRun(i));
+        : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id });
   });
   return Tabs(tabSpecs, {

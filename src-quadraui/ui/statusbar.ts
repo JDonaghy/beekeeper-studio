@@ -22,9 +22,14 @@ function renderStatusBar(status: string, activeTab?: Tab, connectionType?: strin
   if (connectionType) left.push(segment(connectionType.toUpperCase()));
   const right: ReturnType<typeof segment>[] = [];
   if (activeTab) {
-    if (activeTab.kind === "table" && activeTab.loading) right.push(segment("Loading..."));
-    if (activeTab.rowCount !== null) right.push(segment(`${activeTab.rowCount} row(s)`));
-    if (activeTab.kind === "query" && activeTab.queryMs !== null) right.push(segment(`${activeTab.queryMs} ms`));
+    if (activeTab.kind === "table") {
+      if (activeTab.loading) right.push(segment("Loading..."));
+      if (activeTab.rowCount !== null) right.push(segment(`${activeTab.rowCount} row(s)`));
+    } else {
+      const result = activeTab.results[activeTab.activeResultIndex];
+      if (result) right.push(segment(`${result.rowCount} row(s)`));
+      if (activeTab.queryMs !== null) right.push(segment(`${activeTab.queryMs} ms`));
+    }
   }
   return StatusBar(left, right, { id: "statusbar" });
 }
