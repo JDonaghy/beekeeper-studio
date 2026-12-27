@@ -1,6 +1,6 @@
-// The menu bar: only the entries that already work (New Tab, Run, Quit,
-// View > Theme, View > Toggle Sidebar) -- see the issue scope for why a
-// File/Edit/Window-sized bar isn't here.
+// The menu bar: only the entries that already work (New Tab, Run, Quick
+// Search, Quit, View > Theme, View > Toggle Sidebar) -- see the issue
+// scope for why a File/Edit/Window-sized bar isn't here.
 
 import type { ThemeEntry } from "./themes.generated.ts";
 
@@ -21,7 +21,10 @@ function renderMenuBar(onActivate: (itemId: string) => void, themes: readonly Th
         MenuSeparator(),
         MenuItem("Quit", { id: "menu:quit" }),
       ]),
-      Menu("&Query", [MenuItem("Run", { id: "menu:run" })]),
+      Menu("&Query", [
+        MenuItem("Run", { id: "menu:run" }),
+        MenuItem("Quick Search", { id: "menu:quick-search", keyEquivalent: "Ctrl+P" }),
+      ]),
       Menu("&View", [
         MenuItem("Toggle Sidebar", { id: "menu:view:toggle-sidebar" }),
         MenuItem("Theme", { submenu: themeMenuItems(themes, activeThemeId) }),

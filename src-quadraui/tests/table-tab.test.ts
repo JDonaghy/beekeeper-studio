@@ -347,6 +347,11 @@ test("the paging footer pages forwards and backwards, and refresh re-requests th
     h.clickText("Connect");
     await bq.app.drain(5000);
     h.refresh();
+    // The "Connected" toast (`main.ts`'s own `_pushToast`) paints bottom-
+    // right, exactly where this test's own paging footer lives at this
+    // viewport size -- advance past its `TOAST_TICKS` lifetime so it's
+    // gone before the footer buttons below get hit-tested.
+    h.tick(24);
 
     h.find({ id: "sidebar:tree" }).row("big").activate();
     await bq.app.drain(5000);

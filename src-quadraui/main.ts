@@ -10,6 +10,23 @@
 // a menu bar (just the entries that already work: New Tab, Run, Quit,
 // View > Toggle Sidebar, View > Theme).
 //
+// Four overlays sit on top of that chrome:
+// - Quick Search (Ctrl+P, `ui/quicksearch.ts`) swaps the whole body for a
+//   table/view finder (`_openQuickSearch`/`_onQuickSearchConfirm`);
+// - toasts (`_pushToast`) surface on a successful connect, a saved
+//   connection and a non-fatal query error, each auto-dismissing on a
+//   tick-driven timer (`_onTick`);
+// - the lost-connection dialog (`_showLostConnectionDialog`, built on
+//   `App.confirm`) offers Reconnect/Disconnect instead of a toast when a
+//   query fails because the driver's own connection dropped
+//   (`isConnectionLostError`) -- that needs a decision, not just a notice;
+// - a right-click opens a `"context_menu"` overlay on a sidebar table row
+//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`) and on a results
+//   row, query tab or table tab alike (Copy Value/Copy Row,
+//   `_onResultContextMenu`) -- `_contextMenuTarget` carries which row a
+//   picked item applies to, since every menu below uses fixed item ids
+//   (see `ui/sidebar.ts`/`ui/tabs.ts`'s own doc on why).
+//
 // The theme applied is one of `ui/themes.generated.ts`'s `THEMES` --
 // generated from Beekeeper's own `apps/studio/public/themes/*/style.css`
 // by `tools/generate-themes.ts`, so this fork's palette tracks upstream.
@@ -25,7 +42,7 @@
 //
 //     tsx main.ts [--tui|--native]
 
-import type { CellValue, ColumnInfo, DbService, DbSession, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
+import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
@@ -39,10 +56,11 @@ if (process.argv.includes("--tui")) {
 }
 
 const { keyName, ShellApp, Text } = require("@quadraui/node/app");
-const { renderEmptyPanel, renderSidebar } = require("./ui/sidebar.ts");
+const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
-const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, runMenuItems } = require("./ui/tabs.ts");
+const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems } = require("./ui/tabs.ts");
+const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
 const { BOTTOM_SETTINGS, PANEL_HISTORY, PANEL_QUERIES, PANEL_TABLES, shellConfig } = require("./ui/shell.ts");
@@ -57,6 +75,46 @@ const { format: formatSql } = require("sql-formatter");
 const _native = require("./native.ts");
 const createNativeServices = _native.createNativeServices ?? _native.default.createNativeServices;
 
+/** `onTick`'s own cadence, in seconds -- `@quadraui/node/examples/db_client_app.ts`'s own `DB_TICK_INTERVAL`. */
+const TOAST_TICK_INTERVAL = 0.1;
+/** Ticks a toast stays up before auto-dismissing (~2.4s) -- the same constant that example uses for its own toast. */
+const TOAST_TICKS = 24;
+/** The single toast id every `_pushToast` call shows -- a newer toast replaces whichever one is still open and restarts its countdown, same convention the example above follows. */
+const TOAST_ID = "toast";
+
+/**
+ * Whether `message` (a failed query's own `Error.message`) reads like the
+ * driver's connection dropped out from under it, rather than an ordinary
+ * SQL/syntax failure -- `_runSql`'s own trigger for the lost-connection
+ * dialog instead of a plain toast. Matches common Node driver disconnect
+ * wording (`pg`'s own "Connection terminated"/"terminating connection", a
+ * bare socket error code, a client that's already closed) rather than any
+ * one driver's exact string.
+ *
+ * Not exhaustive: `DbSession.query`'s own rejection (`services/db.ts`)
+ * carries only a plain `Error`, no structured "this was a connection
+ * drop" flag, so a driver whose wording isn't covered here still only
+ * gets the ordinary query-error toast instead of the reconnect dialog.
+ */
+function isConnectionLostError(message: string): boolean {
+  return /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|connection terminated|terminating connection|connection is closed|connection is not open|server closed the connection|connection lost/i.test(
+    message,
+  );
+}
+
+/**
+ * Which row a context menu's fixed-id items (`SIDEBAR_TABLE_CONTEXT_MENU_
+ * ITEMS`/`resultContextMenuItems`) apply to -- stashed by `_onSidebar
+ * ContextMenu`/`_onResultContextMenu` when the menu opens and read back
+ * by `_onSidebarContextPick`/`_onResultContextPick` once a
+ * `ContextMenuItemActivated` reply names which item was picked, since
+ * that reply carries only the item's id, never which row's menu it came
+ * from.
+ */
+type ContextMenuTarget =
+  | { kind: "sidebar-table"; index: number }
+  | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number };
+
 class BeekeeperQuadraui {
   app: InstanceType<typeof ShellApp>;
   native: ReturnType<typeof createNativeServices>;
@@ -68,8 +126,10 @@ class BeekeeperQuadraui {
   db: DbService;
   connectionStore: ConnectionStore;
   session: DbSession | null = null;
+  /** The live session's own `ConnectionSpec`, set by `_onConnectClick` on success -- what `_reconnect` (the lost-connection dialog's own Reconnect) opens a fresh session against. `null` before the first successful connect. */
+  private _connectionSpec: ConnectionSpec | null = null;
 
-  /** `"connections"` until a connect succeeds, then `"workspace"` for the rest of the process -- there is no disconnect button yet. */
+  /** `"connections"` until a connect succeeds, then `"workspace"` for the rest of the process -- the lost-connection dialog's own Disconnect (`_disconnectToConnectionsScreen`) is the only way back; there is no disconnect button on the workspace chrome itself. */
   screen: "connections" | "workspace" = "connections";
   connections: ConnectionSummary[] = [];
   selectedConnectionIndex: number | null = null;
@@ -94,6 +154,17 @@ class BeekeeperQuadraui {
   private _tabSeq = 0;
   private _tableTabSeq = 0;
 
+  /** Quick Search's own open/closed flag (`ui/quicksearch.ts`) -- `_view` swaps the whole body for it while open, the same shape Settings/Palette already use upstream. */
+  quickSearchOpen = false;
+  quickSearchQuery = "";
+  quickSearchSelectedIdx = 0;
+
+  /** Ticks left before the open toast auto-dismisses; `0` when none is showing -- `_onTick`'s own countdown, `_pushToast`'s own reset. */
+  private toastTicksLeft = 0;
+
+  /** See `ContextMenuTarget`'s own doc. */
+  private _contextMenuTarget: ContextMenuTarget | null = null;
+
   /** The id of whichever `ui/themes.generated.ts` entry is currently applied -- `DEFAULT_THEME_ID` until the View > Theme menu changes it. */
   themeId: string = DEFAULT_THEME_ID;
 
@@ -107,6 +178,8 @@ class BeekeeperQuadraui {
     this.app = new ShellApp(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
+      onTick: () => this._onTick(),
+      tickInterval: TOAST_TICK_INTERVAL,
       shell: {
         config: shellConfig(),
         titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId),
@@ -128,6 +201,28 @@ class BeekeeperQuadraui {
     if (!theme) return;
     this.themeId = id;
     this.app.qui.setTheme(theme.theme);
+  }
+
+  /**
+   * Beekeeper's own notifications: connected, a connection saved, a
+   * non-fatal query error (see `_runSql`'s own catch for when a query
+   * error is *not* "non-fatal" -- a dropped connection opens the
+   * reconnect dialog instead, never a toast). Each call replaces
+   * whichever toast is still open (the same fixed `TOAST_ID` every call
+   * uses) and restarts its countdown; `_onTick` ends it once that
+   * countdown reaches zero.
+   */
+  private _pushToast(title: string, severity: "Info" | "Success" | "Warning" | "Error"): void {
+    this.app.actions.showOverlay("toast", { id: TOAST_ID, title, severity }, null);
+    this.toastTicksLeft = TOAST_TICKS;
+  }
+
+  /** `ShellApp`'s own `onTick`, every `TOAST_TICK_INTERVAL` -- the open toast's own countdown; nothing else in this shell is tick-driven yet. */
+  private _onTick(): void {
+    if (this.toastTicksLeft > 0) {
+      this.toastTicksLeft -= 1;
+      if (this.toastTicksLeft === 0) this.app.actions.dismissOverlay(TOAST_ID);
+    }
   }
 
   // Most of these return their promise so the handlers that call them do
@@ -220,6 +315,7 @@ class BeekeeperQuadraui {
       .then((record) => {
         this.form = this._recordToForm(record);
         this.status = `Saved ${record.name}`;
+        this._pushToast(this.status, "Success");
         return this._loadConnections();
       })
       .then(() => {
@@ -252,9 +348,11 @@ class BeekeeperQuadraui {
       .connect(spec)
       .then((session) => {
         this.session = session;
+        this._connectionSpec = spec;
         this.screen = "workspace";
         this.connectionType = spec.client;
         this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
+        this._pushToast(this.status, "Success");
         if (this.form.id !== null) {
           this._recordRecent({ id: this.form.id, name: this.form.name, driver: DRIVERS[this.form.driverIdx] });
         }
@@ -292,6 +390,100 @@ class BeekeeperQuadraui {
     });
   }
 
+  /**
+   * `LostConnectionModal.vue`'s own Reconnect/Disconnect dialog, opened
+   * by `_runSql`'s catch once `isConnectionLostError` says a query
+   * failed because the driver's own connection dropped. `App.confirm` is
+   * the queued, callback-safe form of a `"message_dialog"` overlay --
+   * safe to call from inside `_runSql`'s own `.catch`, itself already
+   * running inside a node callback's returned promise chain.
+   */
+  private _showLostConnectionDialog(message: string): Promise<void> {
+    return this.app
+      .confirm(
+        "Lost Connection",
+        `${message} Would you like to reconnect?`,
+        [
+          { id: "reconnect", label: "Reconnect", is_default: true },
+          { id: "disconnect", label: "Disconnect", is_cancel: true },
+        ],
+        "error",
+      )
+      .then((id: string) => (id === "reconnect" ? this._reconnect() : this._disconnectToConnectionsScreen()));
+  }
+
+  /**
+   * The lost-connection dialog's own Reconnect: a fresh `DbService.connect`
+   * against the same `ConnectionSpec` the live session opened with. The
+   * old session is already dead (that's why the dialog is open), but
+   * closes it best-effort first anyway, in case its driver left the pool
+   * half-open rather than fully releasing it.
+   */
+  private _reconnect(): Promise<void> {
+    if (!this._connectionSpec) return Promise.resolve();
+    this.status = "Reconnecting...";
+    const oldSession = this.session;
+    const closingOld = oldSession ? oldSession.close().catch(() => {}) : Promise.resolve();
+    return closingOld
+      .then(() => this.db.connect(this._connectionSpec as ConnectionSpec))
+      .then((session) => {
+        this.session = session;
+        this.status = "Connected";
+        this._pushToast(this.status, "Success");
+      })
+      .catch((err: Error) => {
+        this.status = `Reconnect failed: ${err.message}`;
+      });
+  }
+
+  /**
+   * The lost-connection dialog's own Disconnect: back to the connections
+   * screen -- see `screen`'s own doc for why this is the only way there.
+   * Clears every piece of workspace state the dropped session owned
+   * (`tables`, `expandedTables`, `columnsByTable` is keyed by table
+   * *index*, so a stale entry under a new connection's table list would
+   * show the wrong columns; `tabs`/`activeTabIndex`, `_connectionSpec`,
+   * `sidebarFilter`), so the next `_onConnectClick` starts from a clean
+   * slate rather than mixing the old database's cached rows into the new
+   * one's sidebar/tabs.
+   */
+  private _disconnectToConnectionsScreen(): Promise<void> {
+    const closing = this.session ? this.session.close().catch(() => {}) : Promise.resolve();
+    return closing.then(() => {
+      this.session = null;
+      this._connectionSpec = null;
+      this.connectionType = null;
+      this.screen = "connections";
+      this.status = "Disconnected";
+      this.tables = [];
+      this.expandedTables = new Set();
+      this.columnsByTable = new Map();
+      this.sidebarFilter = "";
+      this.tabs = [];
+      this.activeTabIndex = 0;
+      this._tabSeq = 0;
+      this._tableTabSeq = 0;
+      this._newTab();
+    });
+  }
+
+  /** Fetches `index`'s column list via `DbSession.listColumns` and caches the result in `columnsByTable` -- the shared tail of `_toggleTable`'s own cache-miss path and `_refreshTableColumns`'s own forced refetch. */
+  private _fetchTableColumns(index: number): Promise<void> | void {
+    if (!this.session) return;
+    const table = this.tables[index];
+    if (!table) return;
+    this.columnsByTable.set(index, "loading");
+    return this.session
+      .listColumns(table.name, table.schema)
+      .then((columns: ColumnInfo[]) => {
+        this.columnsByTable.set(index, columns);
+      })
+      .catch((err: Error) => {
+        this.columnsByTable.set(index, []);
+        this.status = `Schema failed: ${err.message}`;
+      });
+  }
+
   private _toggleTable(path: number[]): Promise<void> | void {
     const i = path[0];
     if (this.expandedTables.has(i)) {
@@ -299,18 +491,15 @@ class BeekeeperQuadraui {
       return;
     }
     this.expandedTables.add(i);
-    if (this.columnsByTable.has(i) || !this.session) return;
-    const table = this.tables[i];
-    this.columnsByTable.set(i, "loading");
-    return this.session
-      .listColumns(table.name, table.schema)
-      .then((columns: ColumnInfo[]) => {
-        this.columnsByTable.set(i, columns);
-      })
-      .catch((err: Error) => {
-        this.columnsByTable.set(i, []);
-        this.status = `Schema failed: ${err.message}`;
-      });
+    if (this.columnsByTable.has(i)) return;
+    return this._fetchTableColumns(i);
+  }
+
+  /** The sidebar table context menu's own Refresh -- drops the cached column list and re-fetches it when the row's currently expanded (there's nothing on screen to refresh otherwise, but the dropped cache still means the next expand sees fresh data rather than the stale entry). */
+  private _refreshTableColumns(index: number): Promise<void> | void {
+    this.columnsByTable.delete(index);
+    if (!this.expandedTables.has(index)) return;
+    return this._fetchTableColumns(index);
   }
 
   // Enter/double-click on a table row in the sidebar (`path.length === 1` --
@@ -346,6 +535,100 @@ class BeekeeperQuadraui {
 
   private _tableTabById(tabId: string): TableTab | undefined {
     return this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+  }
+
+  /** A right-click on a sidebar table row -- opens `ui/sidebar.ts`'s own fixed-id menu, stashing which table it applies to in `_contextMenuTarget` (see that type's own doc). */
+  private _onSidebarContextMenu(index: number, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "sidebar-table", index };
+    this.app.actions.showOverlay("context_menu", { items: SIDEBAR_TABLE_CONTEXT_MENU_ITEMS }, position);
+  }
+
+  /** `ContextMenuItemActivated`'s own pick for the sidebar table menu. */
+  private _onSidebarContextPick(id: string): Promise<void> | void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "sidebar-table") return;
+    const table = this.tables[target.index];
+    if (!table) return;
+    if (id === "sidebar-ctx:open") return this._openTableTab([target.index]);
+    if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
+    if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
+  }
+
+  /**
+   * `NativeServices.clipboard.writeText` (`native.ts`) calls the raw
+   * `qui.clipboardWriteText` directly, with no deferred-queue twin of its
+   * own (`QuiAppActions` has none for it) -- called straight from this
+   * dispatch (a `ContextMenuItemActivated` reply, itself already inside
+   * `_onEditorKey`'s own handler) it raises the same reentrancy error
+   * `_onMenuActivate`'s own theme-switch branch already documents for
+   * `setTheme`, so this defers past the current dispatch the same way, on
+   * a microtask.
+   */
+  private _copyToClipboard(text: string, status: string): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.native.clipboard.writeText(text);
+      this.status = status;
+    });
+  }
+
+  /** A right-click on a results row -- a query tab's own result `Table` (`resultIndex` picks which statement's result) or a table tab's grid (`resultIndex: -1`); opens `ui/tabs.ts`'s own fixed-id menu, stashing which row it applies to in `_contextMenuTarget`. */
+  private _onResultContextMenu(tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "result-row", tabId, resultIndex, rowIdx: idx };
+    this.app.actions.showOverlay("context_menu", { items: resultContextMenuItems() }, position);
+  }
+
+  /** The row `_contextMenuTarget` (a `"result-row"` one) names, or `null` once its tab/result/row no longer exists. */
+  private _resultRowAt(target: Extract<ContextMenuTarget, { kind: "result-row" }>): CellValue[] | null {
+    const tab = this.tabs.find((t) => t.id === target.tabId);
+    if (!tab) return null;
+    if (tab.kind === "table") return tab.rows[target.rowIdx] ?? null;
+    if (target.resultIndex < 0) return null;
+    return tab.results[target.resultIndex]?.rows[target.rowIdx] ?? null;
+  }
+
+  /**
+   * `ContextMenuItemActivated`'s own pick for a results row menu. "Copy
+   * Value" copies the row's first column -- see `ui/tabs.ts`'s own top
+   * doc for why there's no real clicked cell to target here, only a row.
+   */
+  private _onResultContextPick(id: string): Promise<void> | void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "result-row") return;
+    const row = this._resultRowAt(target);
+    if (!row) return;
+    if (id === "result-ctx:copy-row") {
+      return this._copyToClipboard(row.map((v) => (v === null ? "" : String(v))).join("\t"), "Copied row");
+    }
+    if (id === "result-ctx:copy-value") {
+      const value = row[0];
+      return this._copyToClipboard(value === null || value === undefined ? "" : String(value), "Copied value");
+    }
+  }
+
+  /** Ctrl+P, and the &Query menu's own "Quick Search" item -- only once there's something to search (a live session). */
+  private _openQuickSearch(): void {
+    if (this.screen !== "workspace") return;
+    this.quickSearchOpen = true;
+    this.quickSearchQuery = "";
+    this.quickSearchSelectedIdx = 0;
+    this.app.actions.setFocus(QUICK_SEARCH_ID);
+  }
+
+  private _onQuickSearchQueryChange(value: string): void {
+    this.quickSearchQuery = value;
+    this.quickSearchSelectedIdx = 0;
+  }
+
+  /** `ui/quicksearch.ts`'s own `onConfirm` -- `tableIndex` is already the confirmed entry's index into `this.tables` (`renderQuickSearch` resolves the filtered pick back to it), the same index `_openTableTab` wants. */
+  private _onQuickSearchConfirm(tableIndex: number): Promise<void> | void {
+    this.quickSearchOpen = false;
+    return this._openTableTab([tableIndex]);
+  }
+
+  private _onQuickSearchClose(): void {
+    this.quickSearchOpen = false;
   }
 
   /** The column headers' own type/primary-key metadata (`ui/tabs.ts`'s `columnHeaderTitle`) -- fetched once, independent of `selectTop`'s own plain column-name list, which every page/sort/filter reload repopulates. */
@@ -609,6 +892,12 @@ class BeekeeperQuadraui {
         tab.error = err.message;
         tab.results = [];
         this.status = `Query failed: ${err.message}`;
+        // A dropped connection gets the reconnect dialog, not a toast --
+        // that needs a decision (reconnect or give up), not just a
+        // notice. Every other query failure (a syntax error, a missing
+        // table, ...) still just gets the ordinary error toast.
+        if (isConnectionLostError(err.message)) return this._showLostConnectionDialog(err.message);
+        this._pushToast(this.status, "Error");
       });
   }
 
@@ -720,6 +1009,7 @@ class BeekeeperQuadraui {
   private _onMenuActivate(itemId: string): Promise<void> | void {
     if (itemId === "menu:new-tab") this._newTab();
     else if (itemId === "menu:run") this._runTab(this.activeTabIndex);
+    else if (itemId === "menu:quick-search") this._openQuickSearch();
     else if (itemId === "menu:quit") this.app.quit();
     else if (itemId === "menu:view:toggle-sidebar") this.sidebarVisible = !this.sidebarVisible;
     else if (itemId.startsWith("menu:theme:")) {
@@ -748,23 +1038,41 @@ class BeekeeperQuadraui {
   // the way a focused `Tree`/`List`/`Table` row's are -- its own doc says
   // to forward every event from `onEvent` into the focused tab's
   // `Document.handleKey` instead. Ctrl+Enter is claimed here first, ahead
-  // of the editor, as the keyboard twin of each tab's own Run button. A
-  // `ContextMenuItemActivated` is the Run dropdown's own pick (see
-  // `_onRunMenu`) -- a top-level event like this one regardless of what's
-  // focused, since the overlay that produced it already closed by the time
-  // it fires.
+  // of the editor, as the keyboard twin of each tab's own Run button;
+  // Ctrl+P (Quick Search) is claimed even earlier, ahead of the
+  // focused-editor check entirely, since it's available regardless of
+  // what's focused (the same way real Beekeeper's own accelerator is). A
+  // `ContextMenuItemActivated` is a top-level event like this one
+  // regardless of what's focused too, since the overlay that produced it
+  // already closed by the time it fires -- routed by its own id prefix to
+  // whichever menu it came from (the Run dropdown, a sidebar table's
+  // menu, or a results row's menu; see each one's own doc).
   // Some `UiEvent`s (`"ContextMenuDismissed"`, `"WindowClose"`, ...) arrive
   // as bare strings, so the object check comes before any `in` lookup.
   private _onEditorKey(event: unknown): boolean | void {
     if (event && typeof event === "object" && "ContextMenuItemActivated" in event) {
-      return this._onRunMenuPick((event as { ContextMenuItemActivated: string }).ContextMenuItemActivated);
+      const id = (event as { ContextMenuItemActivated: string }).ContextMenuItemActivated;
+      // Each pick's own work may be async (a clipboard write, a schema
+      // refetch, ...), but this handler's own return value is a
+      // synchronous "did you claim this event" signal -- fire the pick
+      // and claim the event regardless of how long its own promise takes.
+      // Its result repaints whenever the next tick or event triggers a
+      // render, not the moment the promise settles; nothing here awaits it.
+      if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
+      else if (id.startsWith("result-ctx:")) this._onResultContextPick(id);
+      else this._onRunMenuPick(id);
+      return true;
+    }
+    const keyPressed = (event as { KeyPressed?: { modifiers?: { ctrl?: boolean } } }).KeyPressed;
+    if (this.screen === "workspace" && !this.quickSearchOpen && keyPressed?.modifiers?.ctrl && keyName(event) === "p") {
+      this._openQuickSearch();
+      return true;
     }
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;
     const index = this.tabs.findIndex((tab) => tab.kind === "query" && `${tab.id}:editor` === focusedId);
     if (index === -1) return;
     const tab = this.tabs[index] as QueryTab;
-    const keyPressed = (event as { KeyPressed?: { modifiers?: { ctrl?: boolean } } }).KeyPressed;
     if (keyPressed?.modifiers?.ctrl && keyName(event) === "Enter") {
       this._runTab(index);
       return true;
@@ -818,6 +1126,7 @@ class BeekeeperQuadraui {
       onFilterChange: (value: string) => (this.sidebarFilter = value),
       onToggleExpand: (path: number[]) => this._toggleTable(path),
       onActivateTable: (path: number[]) => this._openTableTab(path),
+      onContextMenu: (index: number, position: { x: number; y: number }) => this._onSidebarContextMenu(index, position),
     });
   }
 
@@ -847,6 +1156,18 @@ class BeekeeperQuadraui {
       });
     }
 
+    if (this.quickSearchOpen) {
+      return renderQuickSearch({
+        tables: this.tables,
+        query: this.quickSearchQuery,
+        selectedIdx: this.quickSearchSelectedIdx,
+        onQueryChange: (value: string) => this._onQuickSearchQueryChange(value),
+        onSelect: (idx: number) => (this.quickSearchSelectedIdx = idx),
+        onConfirm: (tableIndex: number) => this._onQuickSearchConfirm(tableIndex),
+        onClose: () => this._onQuickSearchClose(),
+      });
+    }
+
     return renderTabsArea(this.tabs, this.activeTabIndex, {
       onActivate: (i: number) => (this.activeTabIndex = i),
       onNewTab: () => this._newTab(),
@@ -855,6 +1176,8 @@ class BeekeeperQuadraui {
       onToolbarAction: (tabId: string, actionId: string) => this._onToolbarAction(tabId, actionId),
       onRunMenu: (tabId: string) => this._onRunMenu(tabId),
       onResultActivate: (tabId: string, index: number) => this._onResultActivate(tabId, index),
+      onResultContextMenu: (tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }) =>
+        this._onResultContextMenu(tabId, resultIndex, idx, position),
       onFilterModeToggle: (tabId: string) => this._onTableFilterModeToggle(tabId),
       onFilterFieldChange: (tabId: string, rowIndex: number, field: string) => this._onTableFilterFieldChange(tabId, rowIndex, field),
       onFilterOpChange: (tabId: string, rowIndex: number, type: string) => this._onTableFilterOpChange(tabId, rowIndex, type),

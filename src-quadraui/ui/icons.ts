@@ -110,6 +110,7 @@ export const ACTION_ICONS = {
   search: { codicon: "search", fallback: "FIND" },
   filter: { codicon: "filter", fallback: "FILT" },
   refresh: { codicon: "sync", fallback: "SYNC" },
+  copy: { codicon: "clippy", fallback: "CPY" },
   delete: { codicon: "trash", fallback: "DEL" },
   connect: { codicon: "link", fallback: "CONN" },
   test: { codicon: "pass-filled", fallback: "TEST" },

@@ -27,6 +27,20 @@
 //   widget kind either, so nothing in the library can tell `main.ts`'s own
 //   `_onRunMenu` where the chevron actually painted, and the dropdown opens
 //   at the surface's top-left (JDonaghy/quadraui#3647; see `_onRunMenu`).
+// - a results `Table`'s `ContextMenuRequested` (`TableOptions.
+//   onContextMenu`) carries the right-clicked row's index and nothing
+//   else -- no column, and `onClick`'s own `RowClicked` carries no column
+//   either -- so "Copy Value" below can't target the cell the user
+//   actually clicked, only a fixed column of the row they clicked (see
+//   `resultContextMenuItems`'s own doc).
+//
+// A right-click on a results row (either a query's own result `Table` or
+// a table tab's grid) opens the same two-item menu real Beekeeper's
+// Tabulator-backed grid shows on a cell: Copy Value, Copy Row. Both item
+// ids are fixed strings, same reasoning as `ui/sidebar.ts`'s own table
+// context menu -- `main.ts`'s own `_onResultContextMenu`/
+// `_onResultContextPick` stash which row (and, for a multi-statement
+// query tab, which result) the menu opened for in `_contextMenuTarget`.
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
 // height when its own `size` is omitted, the same as the sibling it sits
@@ -152,6 +166,28 @@ interface QueryTabHandlers {
   onToolbarAction: (tabId: string, actionId: string) => void;
   onRunMenu: (tabId: string) => void;
   onResultActivate: (tabId: string, index: number) => void;
+  /**
+   * A right-click on a results grid, query tab or table tab alike --
+   * `resultIndex` picks which statement's result for a multi-statement
+   * query run (`QueryTab.results`' own index), or `-1` for a table tab's
+   * grid (`TableTab.rows` has no "which result" concept of its own, one
+   * grid per tab). `idx` is that `Table`'s own `ContextMenuRequested` row
+   * index.
+   */
+  onResultContextMenu: (tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }) => void;
+}
+
+/**
+ * The results-row context menu's own two items -- fixed ids, same
+ * reasoning as `ui/sidebar.ts`'s own `SIDEBAR_TABLE_CONTEXT_MENU_ITEMS`.
+ * "Copy Value" is only as precise as the row/column the host reports:
+ * see this file's own top doc for why that's a row, not a cell, here.
+ */
+function resultContextMenuItems() {
+  return [
+    { id: "result-ctx:copy-value", label: cell("Copy Value") },
+    { id: "result-ctx:copy-row", label: cell("Copy Row") },
+  ];
 }
 
 /** The Run chevron's "Run current"/"Run selection" items, shared by the `MenuButton`'s own `menu` and the overlay `main.ts` opens for it. */
@@ -237,7 +273,7 @@ const RESULT_ROW_HEIGHT_PX = 30;
 const RESULT_CELL_PADDING_X_PX = 1;
 
 /** One statement's results `Table`, styled like Beekeeper's own result grid (bordered, striped rows, row height, cell padding). */
-function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number) {
+function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number, handlers: QueryTabHandlers) {
   const tableColumns = result.columns.length ? result.columns.map((title) => ({ title })) : [{ title: "(no columns)" }];
   return Table(tableColumns, toTableRows(result.rows), {
     id: `${tab.id}:results:${resultIndex}`,
@@ -246,6 +282,7 @@ function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: n
     striped: true,
     rowHeight: RESULT_ROW_HEIGHT_PX,
     cellPaddingX: RESULT_CELL_PADDING_X_PX,
+    onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, resultIndex, idx, position),
   });
 }
 
@@ -291,11 +328,11 @@ function renderResultsArea(tab: QueryTab, handlers: QueryTabHandlers) {
   if (tab.results.length === 0) return renderEmptyResults();
   if (tab.results.length === 1) {
     const result = tab.results[0];
-    return Column([renderResultTable(tab, result, 0), renderResultsFooter(tab, result)], { size: "EqualShare" });
+    return Column([renderResultTable(tab, result, 0, handlers), renderResultsFooter(tab, result)], { size: "EqualShare" });
   }
   const activeIndex = tab.activeResultIndex < tab.results.length ? tab.activeResultIndex : 0;
   const resultTabs = tab.results.map((result, i) =>
-    Tab(renderResultTable(tab, result, i), { title: `Result ${i + 1}`, id: `${tab.id}:result-tab:${i}` }),
+    Tab(renderResultTable(tab, result, i, handlers), { title: `Result ${i + 1}`, id: `${tab.id}:result-tab:${i}` }),
   );
   return Column(
     [
@@ -356,6 +393,8 @@ interface TableTabHandlers {
   onPagePrev: () => Promise<void> | void;
   onPageNext: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
+  /** A right-click on the table tab's own grid -- `idx` is the clicked row's index into `TableTab.rows` (the loaded page, not an absolute table row number). */
+  onContextMenu: (idx: number, position: { x: number; y: number }) => void;
 }
 
 /** One `RowFilterBuilder`/`BuilderFilter.vue` row: an AND/OR conjunction (every row but the first), a column `Select`, an operator `Select` and a value `TextField` -- disabled for a null-check operator, since `=`/`like`/... both document and `local-db.ts`'s own `normalizeFilters` enforce that a null check takes no comparison value. */
@@ -530,6 +569,7 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
     sort: tab.sortCol !== null ? ([tab.sortCol, tab.sortAscending] as [number, boolean]) : undefined,
     onRowsRequested: handlers.onRowsRequested,
     onSort: handlers.onSort,
+    onContextMenu: handlers.onContextMenu,
   });
   const filterBar = renderFilterBar(tab, handlers);
   return Column([...(filterBar ? [filterBar] : []), grid, renderTablePagingFooter(tab, handlers)], { size: "EqualShare" });
@@ -575,6 +615,7 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onPagePrev: () => handlers.onPagePrev(tab.id),
             onPageNext: () => handlers.onPageNext(tab.id),
             onRefresh: () => handlers.onRefresh(tab.id),
+            onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
           })
         : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id });
@@ -591,4 +632,4 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
   });
 }
 
-module.exports = { createQueryTab, createTableTab, emptyFilterRow, FILTER_OPERATORS, renderTabsArea, runMenuItems };
+module.exports = { createQueryTab, createTableTab, emptyFilterRow, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems };
