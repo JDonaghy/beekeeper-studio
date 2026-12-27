@@ -5,6 +5,8 @@
 
 import { FIXTURE_DB_PATH, type ScreenId } from "./config.ts";
 
+const { clickButton } = require("../../tests/support/click-button.ts");
+
 /** A `ConnectionStore` backed by a plain in-memory map, pre-seeded with the fixture connection -- never touches a real appdb. */
 export function fakeConnectionStoreSeededWithFixture() {
   const rows = new Map<number, Record<string, unknown>>([
@@ -48,7 +50,7 @@ async function toConnections(bq: Shell, h: Harness): Promise<void> {
 
 /** Connected to the fixture, `select * from customers` run in the first query tab, `customers` expanded in the sidebar. */
 async function toWorkspace(bq: Shell, h: Harness): Promise<void> {
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await settle(bq, h);
   bq.tabs[0].doc.setText("select * from customers");
   h.clickText("Run");

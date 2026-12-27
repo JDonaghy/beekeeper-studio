@@ -6,6 +6,7 @@
 // sidebar tree, query tabs and table tab this file's fixtures reuse;
 // this file covers only the overlays main.ts adds on top of them.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -74,7 +75,7 @@ function toastText(title: string): string {
 
 async function connectAndClearToast(bq: InstanceType<typeof BeekeeperQuadraui>, h: ReturnType<typeof harness>) {
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
   h.assertText(toastText("Connected: mem"));
@@ -145,7 +146,7 @@ test("a successful connect shows a 'Connected' toast that auto-dismisses after i
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText(toastText("Connected: mem"));
@@ -168,7 +169,7 @@ test("saving a connection shows a 'Saved' toast", async () => {
   try {
     bq.form.name = "My Connection";
     bq.form.path = "mem";
-    h.clickText("Save");
+    clickButton(h, "conn:save");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText(toastText("Saved My Connection"));
@@ -312,7 +313,7 @@ test("disconnecting and connecting to a different database leaves no stale sideb
   const h = harness(bq.app);
   try {
     bq.form.path = "mem1";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.tick(24);
@@ -356,7 +357,7 @@ test("disconnecting and connecting to a different database leaves no stale sideb
     // Connect to a different database and confirm nothing from the first
     // one leaked through.
     bq.form.path = "mem2";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 

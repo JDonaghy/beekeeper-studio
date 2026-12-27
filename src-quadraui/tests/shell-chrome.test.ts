@@ -5,6 +5,7 @@
 // already covers the sidebar tree/columns themselves; this file covers
 // the frame around it.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -60,7 +61,7 @@ async function connected(width = 100, height = 45) {
   await bq.ready;
   const h = harness(bq.app);
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
   return { bq, h };
@@ -148,7 +149,7 @@ test("tables from more than one schema are grouped under a schema header; a sing
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 

@@ -4,6 +4,7 @@
 // can prove setTheme/setStyle actually changed what gets painted, not
 // just what theme()/style() read back").
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -60,7 +61,7 @@ test("switching theme from the View > Theme menu repaints with the new theme's c
   // connect first anyway, so `cellColors(0, 0)` below reads a cell this
   // fork always paints something over, not a theme-independent blank one.
   bq.form.path = "fixture.sqlite";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   assert.equal(await bq.app.drain(10000), true);
   h.refresh();
   h.assertText("Connected:");

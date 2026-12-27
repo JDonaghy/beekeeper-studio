@@ -56,8 +56,9 @@ if (process.argv.includes("--tui")) {
 }
 
 const { keyName, ShellApp, Text } = require("@quadraui/node/app");
+const { getCurrentCtx } = require("@quadraui/node");
 const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
-const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
+const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems } = require("./ui/tabs.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
@@ -133,6 +134,8 @@ class BeekeeperQuadraui {
   screen: "connections" | "workspace" = "connections";
   connections: ConnectionSummary[] = [];
   selectedConnectionIndex: number | null = null;
+  /** The connection screen's sidebar Filter text (`ui/connections.ts`). */
+  connectionFilter = "";
   /** Saved connections connected to successfully this session, most recent first -- `ui/connections.ts`'s own Recent list. Session-only: there's no persisted "used connections" store yet. */
   recentConnections: ConnectionSummary[] = [];
   form: ConnectionFormState = blankForm();
@@ -278,6 +281,16 @@ class BeekeeperQuadraui {
 
   private _onFieldChange(patch: Partial<ConnectionFormState>): void {
     Object.assign(this.form, patch);
+  }
+
+  /** A Connection Type pick: switches the form for a driver `DbService` connects, refuses any other with a status note. */
+  private _onDriverChange(driver: string): void {
+    if (isSupportedDriver(driver)) {
+      this.form.driverIdx = DRIVERS.indexOf(driver);
+      return;
+    }
+    const label = ALL_DRIVER_TILES.find((d: { value: string }) => d.value === driver)?.label ?? driver;
+    this.status = `${label} isn't supported yet`;
   }
 
   private _onSelectConnection(idx: number): Promise<void> | void {
@@ -1141,12 +1154,16 @@ class BeekeeperQuadraui {
       return renderConnectionsScreen({
         connections: this.connections,
         selectedIndex: this.selectedConnectionIndex,
+        filter: this.connectionFilter,
+        compact: getCurrentCtx()?.cellGrid() ?? true,
+        onFilterChange: (value: string) => (this.connectionFilter = value),
         recent: this.recentConnections,
         form: this.form,
         status: this.status,
         onSelect: (idx: number) => this._onSelectConnection(idx),
         onSelectRecent: (idx: number) => this._onSelectRecent(idx),
         onFieldChange: (patch: Partial<ConnectionFormState>) => this._onFieldChange(patch),
+        onDriverChange: (driver: string) => this._onDriverChange(driver),
         onBrowse: () => this._onBrowse(),
         onNew: () => this._onNewConnection(),
         onSave: () => this._onSaveConnection(),

@@ -4,6 +4,7 @@
 // M1-era connect/run/error path (including against the real SqliteClient);
 // this file covers the sidebar tree and multi-tab independence it added.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -51,7 +52,7 @@ test("the sidebar lists tables, and expanding one shows its columns", async () =
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText("fruit", "fruit_view (view)");
@@ -72,7 +73,7 @@ test("running a query fills that tab's results; a second tab keeps its own text 
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
 
     bq.tabs[0].doc.setText("select A");
@@ -111,7 +112,7 @@ test("the editor and results panes each get more than a single row of height", a
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
 
     // Five editor lines and five result rows, each with a distinct marker:
@@ -140,13 +141,13 @@ test("connect and query errors surface in the status bar", async () => {
   const h = harness(bq.app);
   try {
     bq.form.path = "missing";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText("Connect failed: no such file");
 
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
 
     bq.tabs[0].doc.setText("bad");
