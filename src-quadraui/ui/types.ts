@@ -3,7 +3,7 @@
 // Document, ...) are required where they're used instead.
 
 import type { Document } from "@quadraui/node/app";
-import type { CellValue } from "../services/db.ts";
+import type { CellValue, ColumnInfo } from "../services/db.ts";
 
 /** One statement's worth of a query tab's last run -- `QueryTab.results` holds one per statement a multi-statement script produced. */
 export interface QueryResultSet {
@@ -29,6 +29,21 @@ export interface QueryTab {
 }
 
 /**
+ * One row filter builder row, awaiting a wire id of its own -- the UI
+ * state `ui/tabs.ts`'s own filter bar edits; `main.ts`'s own
+ * `_tableFilterClauses` turns the committed set into the `FilterClause[]`
+ * `DbService.selectTop` wants. `type`/`op` mirror `FilterClause`'s own
+ * fields exactly (the comparison operator and the AND/OR conjunction into
+ * the row before it); `op` is ignored on the first row.
+ */
+export interface BuilderFilterRow {
+  field: string;
+  type: string;
+  value: string;
+  op: "AND" | "OR";
+}
+
+/**
  * One open table tab: the rows it currently has loaded are a slice of the
  * real table, `rows[0]` sitting at absolute index `windowStart` -- the
  * shell never holds the whole table, only whatever page the results
@@ -42,10 +57,18 @@ export interface TableTab {
   tableName: string;
   schema: string | null;
   columns: string[];
+  /**
+   * `columns`' own type/primary-key metadata, fetched once (`DbSession.
+   * listColumns`) when the tab opens -- independent of `columns` itself,
+   * which `selectTop`'s own result repopulates on every page/sort/filter
+   * reload. Empty until that fetch resolves; the results `Table`'s header
+   * falls back to the bare column name until then.
+   */
+  columnInfo: ColumnInfo[];
   rows: CellValue[][];
   /** Absolute index of `rows[0]` in the table's full row set. */
   windowStart: number;
-  /** Total row count as the driver reports it; `null` before the first page lands. */
+  /** Total row count as the driver reports it (post-filter, once a filter is active); `null` before the first page lands. */
   rowCount: number | null;
   /** The sorted column's index into `columns`, or `null` for the driver's default order. */
   sortCol: number | null;
@@ -53,15 +76,31 @@ export interface TableTab {
   /** The row count last requested -- reused as the page size on a re-sort. */
   lastLimit: number;
   /**
-   * Bumped on every re-sort and folded into the results `Table`'s own
-   * widget id, forcing a remount. A re-sort resets the loaded window to
-   * `0`, but the widget's own scroll position is host-owned and can be
-   * scrolled far past that if the user had paged deep into the previous
-   * sort -- remounting is what actually drops that stale position (a
-   * same-id re-render with a merely-consistent reset window still leaves
-   * the widget showing nothing, confirmed against `@quadraui/node`).
+   * The paging footer's own page-size control: the row count every
+   * explicit page navigation (Prev/Next/refresh/a filter or page-size
+   * change) requests, independent of whatever count the results `Table`'s
+   * own viewport-driven `RowsRequested` happens to ask for while scrolling
+   * (`lastLimit`, above).
    */
-  sortSeq: number;
+  pageSize: number;
+  /**
+   * Bumped on every re-sort, filter change, page-size change, explicit
+   * Prev/Next/refresh and folded into the results `Table`'s own widget id,
+   * forcing a remount. Every one of those resets (or deliberately moves)
+   * the loaded window, but the widget's own scroll position is host-owned
+   * and would otherwise still point at wherever the user had scrolled to
+   * under the *previous* id's load -- remounting is what actually drops
+   * that stale position (a same-id re-render with a merely-consistent
+   * reset window still leaves the widget showing nothing, confirmed
+   * against `@quadraui/node`).
+   */
+  reloadSeq: number;
+  /** "builder" (column/operator/value rows, Beekeeper's default) or "raw" (a literal `WHERE`-clause body) -- `RowFilterBuilder.vue`'s own toggle. */
+  filterMode: "builder" | "raw";
+  /** The builder's own clause rows -- always at least one, even when its `value` is blank (an inactive clause `local-db.ts`'s own `normalizeFilters` drops before it ever reaches a driver). */
+  builderFilters: BuilderFilterRow[];
+  /** The raw filter mode's own literal `WHERE`-clause body (no leading `WHERE`); blank means no filter. */
+  rawFilter: string;
   loading: boolean;
   /**
    * Bumped by the caller just before every `selectTop` request and

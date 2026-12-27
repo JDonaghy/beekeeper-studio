@@ -23,6 +23,55 @@ function fakeConnectionStore() {
   };
 }
 
+/** A small, three-column fixture `fakeDbWithFilterableTable` filters in memory -- enough rows to tell a filtered page apart from the unfiltered one, few enough to show every row on one screen. */
+const WIDGETS = [
+  { id: 1, name: "nut", price: 0.5 },
+  { id: 2, name: "bolt", price: 0.75 },
+  { id: 3, name: "washer", price: 0.1 },
+  { id: 4, name: "screw", price: 1.25 },
+];
+
+/** Evaluates one builder-mode `FilterClause` against a fixture row -- just enough of `buildFilterString`'s own operator vocabulary for this file's tests. */
+function matchesClause(row: (typeof WIDGETS)[number], clause: { field: string; type: string; value?: string }): boolean {
+  const v = (row as Record<string, unknown>)[clause.field];
+  if (clause.type === "=") return String(v) === String(clause.value);
+  if (clause.type === ">") return Number(v) > Number(clause.value);
+  return true;
+}
+
+/** Records every `selectTop` call (offset/limit/filters) and filters `WIDGETS` in memory -- both builder-mode clauses and the one raw `"price > N"` shape this file's own raw-mode test sends. */
+function fakeDbWithFilterableTable(calls: { offset: number; limit: number; filters?: unknown }[]) {
+  return {
+    async connect() {
+      return {
+        async listTables() {
+          return [{ name: "widgets", schema: null, kind: "table" }];
+        },
+        async listColumns() {
+          return [
+            { name: "id", dataType: "integer", nullable: false, primaryKey: true },
+            { name: "name", dataType: "text", nullable: true, primaryKey: false },
+            { name: "price", dataType: "real", nullable: true, primaryKey: false },
+          ];
+        },
+        async selectTop(_table: string, options: { offset: number; limit: number; filters?: unknown }) {
+          calls.push({ offset: options.offset, limit: options.limit, filters: options.filters });
+          let rows = WIDGETS;
+          if (Array.isArray(options.filters) && options.filters.length) {
+            rows = rows.filter((row) => (options.filters as { field: string; type: string; value?: string }[]).every((c) => matchesClause(row, c)));
+          } else if (typeof options.filters === "string" && options.filters.trim()) {
+            const m = options.filters.match(/^(\w+)\s*>\s*([\d.]+)$/);
+            if (m) rows = rows.filter((row) => Number((row as Record<string, unknown>)[m[1]]) > Number(m[2]));
+          }
+          const page = rows.slice(options.offset, options.offset + options.limit);
+          return { columns: ["id", "name", "price"], rows: page.map((r) => [r.id, r.name, r.price]), rowCount: page.length, totalRows: rows.length };
+        },
+        async close() {},
+      };
+    },
+  };
+}
+
 /** Records every `selectTop` call (so a test can assert on offsets/orderBy and on how many pages were ever fetched) and serves `offset..offset+limit` of a deterministic `TOTAL_ROWS`-row fixture. */
 function fakeDbWithBigTable(calls: { offset: number; limit: number; orderBy?: unknown }[]) {
   return {
@@ -104,8 +153,12 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     // close to the ~200 a naive whole-table load would need.
     assert.ok(calls.length <= 5, `fetched ${calls.length} pages, expected only a few`);
 
-    // A header click re-sorts from the top with `orderBy`, resetting the window.
-    h.clickText("x");
+    // A header click re-sorts from the top with `orderBy`, resetting the
+    // window. The filter bar's own field `Select` now paints this same
+    // column's name too (`x ▾`, above the grid), so `"x"` painted a second,
+    // earlier time on the frame than the header -- `nth: 1` picks the
+    // header itself.
+    h.clickText("x", 1);
     await bq.app.drain(5000);
     h.refresh();
     const sortCall = calls[calls.length - 1];
@@ -114,7 +167,7 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     h.assertText("row0");
 
     // A second click on the same header toggles to descending.
-    h.clickText("x");
+    h.clickText("x", 1);
     await bq.app.drain(5000);
     h.refresh();
     const descCall = calls[calls.length - 1];
@@ -215,6 +268,125 @@ test("a late reply to a superseded table-page request is dropped instead of over
     assert.equal(tableTab.rowCount, 1, "the stale reply's row count must not apply either");
     h.assertNotText("unsorted0");
     assert.doesNotMatch(h.find({ id: "statusbar" }).text, /Loading/, "no load is pending any more");
+  } finally {
+    h.close();
+  }
+});
+
+test("the filter bar narrows the rows through selectTop, in both builder and raw mode", async () => {
+  const calls: { offset: number; limit: number; filters?: unknown }[] = [];
+  const bq = new BeekeeperQuadraui(100, 45, fakeDbWithFilterableTable(calls), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    bq.form.path = "mem";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    h.find({ id: "sidebar:tree" }).row("widgets").activate();
+    await bq.app.drain(5000);
+    h.refresh();
+    const tableTab = bq.tabs[bq.activeTabIndex];
+    h.assertText("nut", "bolt", "washer", "screw");
+
+    // The builder row's column/operator `Select`s paint their current
+    // choice -- not just focusable and steppable with the keyboard, but
+    // actually visible, the gap a prior review caught (`size: "content"`
+    // painted a zero-width `Select` on the TUI backend).
+    h.assertText("equals");
+
+    // Builder mode (the default): column `id` -> `price`, operator `=` -> `>`, value "0.6".
+    h.find({ id: `${tableTab.id}:filter:row:0:field` }).focus();
+    h.press("Down"); // id -> name
+    h.press("Down"); // name -> price
+    h.find({ id: `${tableTab.id}:filter:row:0:op` }).focus();
+    for (let i = 0; i < 6; i++) h.press("Down"); // "=" -> ">" (see FILTER_OPERATORS' own order)
+    h.refresh();
+    h.find({ id: `${tableTab.id}:filter:row:0:value` }).focus();
+    h.type("0.6");
+    h.press("Enter"); // the value field's own onSubmit applies the filter
+    await bq.app.drain(5000);
+    h.refresh();
+
+    const builderCall = calls[calls.length - 1];
+    assert.equal(builderCall.offset, 0, "a filter re-browses from the top");
+    const builderFilter = (builderCall.filters as { field: string; type: string; value?: string }[])[0];
+    assert.equal(builderFilter.field, "price");
+    assert.equal(builderFilter.type, ">");
+    assert.equal(builderFilter.value, "0.6");
+    // price > 0.6: bolt (0.75) and screw (1.25) only.
+    h.assertText("bolt", "screw");
+    h.assertNotText("nut", "washer");
+
+    // Raw mode: the same condition as a literal WHERE-clause body.
+    h.find({ id: `${tableTab.id}:filter:mode-toggle` }).click();
+    h.refresh();
+    h.find({ id: `${tableTab.id}:filter:raw` }).focus();
+    h.type("price > 0.6");
+    h.press("Enter");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    const rawCall = calls[calls.length - 1];
+    assert.equal(rawCall.filters, "price > 0.6");
+    h.assertText("bolt", "screw");
+    h.assertNotText("nut", "washer");
+  } finally {
+    h.close();
+  }
+});
+
+test("the paging footer pages forwards and backwards, and refresh re-requests the current page", async () => {
+  const calls: { offset: number; limit: number; orderBy?: unknown }[] = [];
+  const bq = new BeekeeperQuadraui(100, 45, fakeDbWithBigTable(calls), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    bq.form.path = "mem";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    h.find({ id: "sidebar:tree" }).row("big").activate();
+    await bq.app.drain(5000);
+    h.refresh();
+    const tableTab = bq.tabs[bq.activeTabIndex];
+    assert.deepEqual(calls, [{ offset: 0, limit: 50, orderBy: undefined }]);
+    h.assertText("row0", "row1");
+
+    // The footer's page-size `Select` paints its current choice, not just a
+    // zero-width widget a user can't see or pick from.
+    h.assertText("50");
+
+    // Forwards: one `pageSize`-wide (50) step.
+    h.find({ id: `${tableTab.id}:footer:next` }).click();
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], { offset: 50, limit: 50, orderBy: undefined });
+    h.assertText("row50", "row51");
+    h.assertNotText("row0");
+
+    // Backwards: the same step, back to the top.
+    h.find({ id: `${tableTab.id}:footer:prev` }).click();
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[2], { offset: 0, limit: 50, orderBy: undefined });
+    h.assertText("row0", "row1");
+
+    // Refresh: re-requests exactly the page currently loaded, not a reset to the top.
+    h.find({ id: `${tableTab.id}:footer:next` }).click();
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.equal(calls.length, 4);
+    h.find({ id: `${tableTab.id}:footer:refresh` }).click();
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.equal(calls.length, 5);
+    assert.deepEqual(calls[4], { offset: 50, limit: 50, orderBy: undefined });
+    h.assertText("row50", "row51");
   } finally {
     h.close();
   }

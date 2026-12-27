@@ -230,6 +230,119 @@ pgTest(
   },
 );
 
+pgTest(
+  "selectTop's builder-mode filters narrow both the page and the reported total",
+  "bq_pg_filter",
+  `
+    create table bq_pg_filter.widgets (id int primary key, name text, price numeric(10,2));
+    insert into bq_pg_filter.widgets (id, name, price) values (1, 'nut', 0.5), (2, 'bolt', 0.75), (3, 'washer', 0.1);
+  `,
+  async (session) => {
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      schema: "bq_pg_filter",
+      filters: [{ field: "price", type: ">", value: "0.4" }],
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(page)), page);
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "bolt"]);
+    // The total is the filtered count, not the whole table's 3 rows.
+    assert.equal(page.totalRows, 2);
+  },
+);
+
+pgTest(
+  "selectTop's builder-mode filters AND/OR-join multiple clauses",
+  "bq_pg_filter_join",
+  `
+    create table bq_pg_filter_join.widgets (id int primary key, name text, price numeric(10,2));
+    insert into bq_pg_filter_join.widgets (id, name, price) values (1, 'nut', 0.5), (2, 'bolt', 0.75), (3, 'washer', 0.1);
+  `,
+  async (session) => {
+    const andPage = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      schema: "bq_pg_filter_join",
+      filters: [
+        { field: "price", type: ">", value: "0.4" },
+        { field: "name", type: "=", value: "bolt", op: "AND" },
+      ],
+    });
+    assert.deepEqual(andPage.rows.map((r) => r[1]), ["bolt"]);
+    assert.equal(andPage.totalRows, 1);
+
+    const orPage = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      schema: "bq_pg_filter_join",
+      filters: [
+        { field: "name", type: "=", value: "nut" },
+        { field: "name", type: "=", value: "washer", op: "OR" },
+      ],
+    });
+    assert.deepEqual(orPage.rows.map((r) => r[1]), ["nut", "washer"]);
+    assert.equal(orPage.totalRows, 2);
+  },
+);
+
+pgTest(
+  "selectTop's builder-mode filters drop an incomplete row and support is-null/in",
+  "bq_pg_filter_misc",
+  `
+    create table bq_pg_filter_misc.widgets (id int primary key, name text, price numeric(10,2));
+    insert into bq_pg_filter_misc.widgets (id, name, price) values (1, 'nut', 0.5), (2, 'bolt', 0.75), (3, 'washer', 0.1);
+    create table bq_pg_filter_misc.line_items (order_id int not null, widget_id int not null, qty int not null, primary key (order_id, widget_id));
+    insert into bq_pg_filter_misc.line_items (order_id, widget_id, qty) values (1, 1, 10), (1, 2, 5), (2, 3, 2);
+  `,
+  async (session) => {
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      schema: "bq_pg_filter_misc",
+      filters: [
+        { field: "name", type: "in", value: "nut,washer" },
+        { field: "price", type: "=", value: "", op: "AND" },
+      ],
+    });
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "washer"]);
+    assert.equal(page.totalRows, 2);
+
+    const nullPage = await session.selectTop("line_items", {
+      offset: 0,
+      limit: 10,
+      schema: "bq_pg_filter_misc",
+      filters: [{ field: "qty", type: "is not" }],
+    });
+    assert.equal(nullPage.totalRows, 3);
+  },
+);
+
+pgTest(
+  "selectTop's raw filter mode runs the WHERE-clause body verbatim, and an empty filter means none at all",
+  "bq_pg_filter_raw",
+  `
+    create table bq_pg_filter_raw.widgets (id int primary key, name text, price numeric(10,2));
+    insert into bq_pg_filter_raw.widgets (id, name, price) values (1, 'nut', 0.5), (2, 'bolt', 0.75), (3, 'washer', 0.1);
+  `,
+  async (session) => {
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      schema: "bq_pg_filter_raw",
+      filters: "price > 0.4",
+    });
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "bolt"]);
+    assert.equal(page.totalRows, 2);
+
+    const emptyRaw = await session.selectTop("widgets", { offset: 0, limit: 10, schema: "bq_pg_filter_raw", filters: "" });
+    assert.equal(emptyRaw.totalRows, 3);
+  },
+);
+
 test("a bad password rejects with the driver's message", async (t) => {
   if (!dbConfig) {
     t.skip(skipReason);

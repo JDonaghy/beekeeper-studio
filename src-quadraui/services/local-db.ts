@@ -10,12 +10,28 @@ import type {
   ConnectionSpec,
   DbService,
   DbSession,
+  FilterClause,
   QueryResult,
   SelectTopOptions,
   TableInfo,
 } from "./db.ts";
 
 require("../studio-runtime.ts");
+
+/**
+ * `joinFilters`/`normalizeFilters` are plain functions with no Vue/Vuex
+ * dependency of their own -- safe to reuse here unmodified, the same as
+ * the schema/selectTop methods below. Loaded lazily (dynamic `import()`,
+ * the same convention `makeSqliteClient`/`makePostgresClient` already
+ * follow for `@/...`-aliased GPL modules) rather than at module scope,
+ * since this file has no top-level `await` of its own.
+ */
+async function filterUtils(): Promise<{
+  joinFilters: (filters: string[], ops: FilterClause[]) => string;
+  normalizeFilters: (filters: FilterClause[]) => FilterClause[];
+}> {
+  return import("@/common/utils.ts");
+}
 
 // `PostgresClient` pulls in `@/lib/db/authentication/azure.ts`, which
 // unconditionally imports a `typeorm`-decorated entity
@@ -119,9 +135,13 @@ interface SchemaClient {
     offset: number,
     limit: number,
     orderBy: { field: string; dir: "ASC" | "DESC" }[],
-    filters: string | unknown[],
+    filters: string | FilterClause[],
     schema?: string,
   ): Promise<{ result: Record<string, unknown>[]; fields: { name: string }[] }>;
+  /** A single clause's own literal-valued `WHERE` fragment (no leading `WHERE`), for `getFilteredDataCount` below -- `BasicDatabaseClient.getQueryForFilter`. */
+  getQueryForFilter(filter: FilterClause): Promise<string>;
+  /** The row count a raw `WHERE`-clause body (no leading `WHERE`) matches -- `BasicDatabaseClient.getFilteredDataCount`. Empty string on failure. */
+  getFilteredDataCount(table: string, schema: string | null, filter: string): Promise<string>;
 }
 
 async function listTables(client: SchemaClient): Promise<TableInfo[]> {
@@ -146,6 +166,39 @@ async function listColumns(client: SchemaClient, table: string, schema?: string 
   }));
 }
 
+/**
+ * The row count `filters` matches, against the whole table (not just the
+ * loaded page) -- `BasicDatabaseClient.getFilteredDataCount`, which wants a
+ * single literal-valued `WHERE`-clause body, not the parameterised
+ * `?`-placeholder form `client.selectTop` builds internally for the page
+ * query itself. A raw-mode string is already that body; a builder-mode
+ * clause list is turned into one the same way Beekeeper's own
+ * `TableLength.vue` does -- each clause's own literal fragment
+ * (`getQueryForFilter`) joined by its `op` (`joinFilters`). `undefined`
+ * (an empty filter, or the count call itself failing) leaves the caller to
+ * fall back to the table's plain, unfiltered length.
+ */
+async function filteredRowCount(
+  client: SchemaClient,
+  table: string,
+  schema: string | undefined,
+  filters: string | FilterClause[],
+): Promise<number | undefined> {
+  let filterString: string;
+  if (typeof filters === "string") {
+    filterString = filters;
+  } else if (filters.length === 0) {
+    return undefined;
+  } else {
+    const { joinFilters } = await filterUtils();
+    const fragments = await Promise.all(filters.map((f) => client.getQueryForFilter(f)));
+    filterString = joinFilters(fragments, filters);
+  }
+  if (!filterString.trim()) return undefined;
+  const count = await client.getFilteredDataCount(table, schema ?? null, filterString);
+  return count === "" ? undefined : Number(count);
+}
+
 async function selectTop(
   client: SchemaClient,
   table: string,
@@ -153,9 +206,22 @@ async function selectTop(
 ): Promise<QueryResult & { totalRows?: number }> {
   const orderBy = (options.orderBy ?? []).map((o) => ({ field: o.column, dir: o.direction }));
   const schema = options.schema ?? undefined;
+  // Drops an incomplete filter row (no value yet, bar a null-check
+  // operator) and splits an `in`/`not in` value into its list, the same
+  // normalisation the real Beekeeper UI runs before a filter ever reaches
+  // a driver. A blank raw string becomes `[]` (no filter) rather than
+  // passing through: `buildSelectTopQuery` treats *any* string filter,
+  // blank or not, as a literal `WHERE` body (`WHERE ${filters}`), so an
+  // empty string would build a dangling `WHERE` with nothing after it.
+  const filters: string | FilterClause[] =
+    typeof options.filters === "string"
+      ? options.filters.trim()
+        ? options.filters
+        : []
+      : (await filterUtils()).normalizeFilters(options.filters ?? []);
   const [page, totalRows] = await Promise.all([
-    client.selectTop(table, options.offset, options.limit, orderBy, [], schema),
-    client.getTableLength(table, schema),
+    client.selectTop(table, options.offset, options.limit, orderBy, filters, schema),
+    filteredRowCount(client, table, schema, filters).then((count) => count ?? client.getTableLength(table, schema)),
   ]);
   const columns = page.fields.map((f) => f.name);
   const rows = page.result.map((row) => columns.map((c) => toCell(row[c])));

@@ -25,7 +25,7 @@
 //
 //     tsx main.ts [--tui|--native]
 
-import type { CellValue, ColumnInfo, DbService, DbSession, OrderByClause, TableInfo } from "./services/db.ts";
+import type { CellValue, ColumnInfo, DbService, DbSession, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
@@ -42,7 +42,7 @@ const { keyName, ShellApp, Text } = require("@quadraui/node/app");
 const { renderEmptyPanel, renderSidebar } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
-const { createQueryTab, createTableTab, renderTabsArea, runMenuItems } = require("./ui/tabs.ts");
+const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, runMenuItems } = require("./ui/tabs.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
 const { BOTTOM_SETTINGS, PANEL_HISTORY, PANEL_QUERIES, PANEL_TABLES, shellConfig } = require("./ui/shell.ts");
@@ -333,12 +333,63 @@ class BeekeeperQuadraui {
     const tab = createTableTab(`table:${this._tableTabSeq}`, table.name, table.schema);
     this.tabs.push(tab);
     this.activeTabIndex = this.tabs.length - 1;
-    return this._loadTablePage(tab, 0, tab.lastLimit);
+    // Both run concurrently (one DB round trip each, neither needs the
+    // other's result), but bundled into the one promise this method
+    // returns so `App.drain`'s own "wait for every pending callback"
+    // tracks the column-info fetch too, not just the first page -- a
+    // caller that awaits this (a headless test, `tools/parity-shots`'
+    // own TUI dump) would otherwise see a render still showing
+    // "(loading...)" after its own drain, since an un-awaited fire-and-
+    // forget promise here never lands in `_pendingCallbacks` at all.
+    return Promise.all([this._loadTableColumnInfo(tab), this._loadTablePage(tab, 0, tab.lastLimit)]).then(() => {});
+  }
+
+  private _tableTabById(tabId: string): TableTab | undefined {
+    return this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+  }
+
+  /** The column headers' own type/primary-key metadata (`ui/tabs.ts`'s `columnHeaderTitle`) -- fetched once, independent of `selectTop`'s own plain column-name list, which every page/sort/filter reload repopulates. */
+  private _loadTableColumnInfo(tab: TableTab): Promise<void> | void {
+    if (!this.session) return;
+    return this.session
+      .listColumns(tab.tableName, tab.schema)
+      .then((columns: ColumnInfo[]) => {
+        tab.columnInfo = columns;
+      })
+      .catch(() => {
+        // Best-effort: the header just falls back to the bare column name (see `columnHeaderTitle`'s own doc). `_toggleTable` already surfaces a schema-load failure in the status bar for the same session.
+      });
   }
 
   /**
-   * Fetches rows `offset..offset+limit` of `tab`'s table and replaces its
-   * loaded window with that page.
+   * `tab`'s own committed filter, in `DbService.selectTop`'s own shape --
+   * `tab.rawFilter` verbatim in raw mode (`undefined` when blank, i.e. no
+   * filter), or the builder's own *active* rows in builder mode: a row
+   * with no column chosen yet, or no value yet bar a null-check operator
+   * (the builder's own still-blank "Add filter" row, or the one default
+   * row before a table's columns have even loaded), is dropped here
+   * rather than sent on -- the same non-emptiness rule `common/utils.ts`'s
+   * `normalizeFilters`/`checkEmptyFilters` apply, kept at this boundary so
+   * every `DbService` (a future remote one included, not just this
+   * fork's own `local-db.ts`) sees a clean filter, never a clause with an
+   * unset `field`. `local-db.ts`'s own `normalizeFilters` still runs
+   * server-side too, splitting an `in`/`not in` value into its list.
+   */
+  private _tableFilterClauses(tab: TableTab): FilterClause[] | string | undefined {
+    if (tab.filterMode === "raw") return tab.rawFilter.trim() ? tab.rawFilter : undefined;
+    const active = tab.builderFilters.filter((row) => {
+      if (!row.field) return false;
+      const nullOnly = FILTER_OPERATORS.find((o: { value: string; nullOnly?: boolean }) => o.value === row.type)?.nullOnly;
+      return nullOnly || row.value.trim() !== "";
+    });
+    if (active.length === 0) return undefined;
+    return active.map((row, i) => ({ field: row.field, type: row.type, value: row.value, op: i === 0 ? undefined : row.op }));
+  }
+
+  /**
+   * Fetches rows `offset..offset+limit` of `tab`'s table (its current
+   * filter and sort already folded in) and replaces its loaded window
+   * with that page.
    *
    * Nothing serialises these calls -- a header click can fire a new
    * request while an older one (say, the initial unsorted page) is still
@@ -360,7 +411,7 @@ class BeekeeperQuadraui {
     tab.loadSeq += 1;
     const seq = tab.loadSeq;
     return this.session
-      .selectTop(tab.tableName, { offset, limit, orderBy, schema: tab.schema })
+      .selectTop(tab.tableName, { offset, limit, orderBy, schema: tab.schema, filters: this._tableFilterClauses(tab) })
       .then((result) => {
         if (tab.loadSeq !== seq) return;
         tab.columns = result.columns;
@@ -368,6 +419,12 @@ class BeekeeperQuadraui {
         tab.windowStart = offset;
         tab.rowCount = result.totalRows ?? tab.rowCount;
         tab.loading = false;
+        // The filter bar's own default row has no column chosen yet (there
+        // was nothing to default it to before the first page's own
+        // `columns` arrived) -- fills it in with the first real column, to
+        // match the column `Select`'s own visual default (`renderFilterRow`'s
+        // `colIdx` fallback) the moment there's a real one to commit.
+        if (tab.builderFilters[0] && !tab.builderFilters[0].field && tab.columns[0]) tab.builderFilters[0].field = tab.columns[0];
       })
       .catch((err: Error) => {
         if (tab.loadSeq !== seq) return;
@@ -378,25 +435,135 @@ class BeekeeperQuadraui {
 
   /** The results `Table`'s own `items_window` asking for another slice -- the widget, not the shell, decides which rows it needs. */
   private _onTableRowsRequested(tabId: string, start: number, count: number): Promise<void> | void {
-    const tab = this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+    const tab = this._tableTabById(tabId);
     if (!tab) return;
     return this._loadTablePage(tab, start, count);
   }
 
   /** A header click: re-sorts from the top, keeping the page size the table last asked for. */
   private _onTableSort(tabId: string, col: number, ascending: boolean): Promise<void> | void {
-    const tab = this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
+    const tab = this._tableTabById(tabId);
     if (!tab) return;
     tab.sortCol = col;
     tab.sortAscending = ascending;
     tab.windowStart = 0;
     tab.rows = [];
-    // Remounts the results `Table` (see `TableTab.sortSeq`'s own doc): the
+    // Remounts the results `Table` (see `TableTab.reloadSeq`'s own doc): the
     // viewport may be scrolled deep into the previous sort's rows, and a
     // same-id re-render with the window merely reset to the (now much
     // smaller) top slice leaves the widget showing nothing.
-    tab.sortSeq += 1;
+    tab.reloadSeq += 1;
     return this._loadTablePage(tab, 0, tab.lastLimit);
+  }
+
+  /** The filter bar's own raw/builder toggle. */
+  private _onTableFilterModeToggle(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    tab.filterMode = tab.filterMode === "builder" ? "raw" : "builder";
+  }
+
+  private _onTableFilterFieldChange(tabId: string, rowIndex: number, field: string): void {
+    const row = this._tableTabById(tabId)?.builderFilters[rowIndex];
+    if (row) row.field = field;
+  }
+
+  /** An operator `Select` change -- also clears the row's own value for a null-check operator (`is`/`is not`), the same as `BuilderFilter.vue`'s own `maybeClearValue`. */
+  private _onTableFilterOpChange(tabId: string, rowIndex: number, type: string): void {
+    const row = this._tableTabById(tabId)?.builderFilters[rowIndex];
+    if (!row) return;
+    row.type = type;
+    if (FILTER_OPERATORS.find((o: { value: string; nullOnly?: boolean }) => o.value === type)?.nullOnly) row.value = "";
+  }
+
+  private _onTableFilterConjChange(tabId: string, rowIndex: number, op: "AND" | "OR"): void {
+    const row = this._tableTabById(tabId)?.builderFilters[rowIndex];
+    if (row) row.op = op;
+  }
+
+  private _onTableFilterValueChange(tabId: string, rowIndex: number, value: string): void {
+    const row = this._tableTabById(tabId)?.builderFilters[rowIndex];
+    if (row) row.value = value;
+  }
+
+  /** The builder's own "Add filter" -- clones the last row's own field/operator, same as `RowFilterBuilder.vue`'s own `addFilter`. */
+  private _onTableFilterAddRow(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    const last = tab.builderFilters[tab.builderFilters.length - 1];
+    tab.builderFilters.push({ field: last?.field ?? tab.columns[0] ?? "", type: last?.type ?? "=", value: "", op: "AND" });
+  }
+
+  /** The builder's own per-row "Remove filter" -- never drops the last remaining row. */
+  private _onTableFilterRemoveRow(tabId: string, rowIndex: number): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || tab.builderFilters.length <= 1) return;
+    tab.builderFilters.splice(rowIndex, 1);
+  }
+
+  private _onTableFilterRawChange(tabId: string, value: string): void {
+    const tab = this._tableTabById(tabId);
+    if (tab) tab.rawFilter = value;
+  }
+
+  /** The filter bar's own Filter/submit button (and Enter in a value/raw field): re-browses from the top with the filter currently in `tab`'s own state. */
+  private _onTableFilterApply(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    tab.windowStart = 0;
+    tab.rows = [];
+    tab.reloadSeq += 1;
+    return this._loadTablePage(tab, 0, tab.pageSize);
+  }
+
+  /** The paging footer's own page-size `Select` -- re-browses from the top at the newly chosen size. */
+  private _onTablePageSizeChange(tabId: string, size: number): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    tab.pageSize = size;
+    tab.windowStart = 0;
+    tab.rows = [];
+    tab.reloadSeq += 1;
+    return this._loadTablePage(tab, 0, size);
+  }
+
+  /**
+   * The paging footer's own `<` button -- one `pageSize`-wide step back,
+   * clamped at the top. Remounts the results `Table` (see `TableTab.
+   * reloadSeq`'s own doc): the widget's own internal scroll position is
+   * host-owned per widget id, keyed to the *previous* window: re-sending
+   * the same id with a different `window.start` and no scroll event of
+   * the widget's own in between paints a blank body (confirmed against
+   * `@quadraui/node` 0.25.1; a `Table`'s own `window`/`RowsRequested`
+   * contract never documents this). A fresh id sidesteps it, the same way
+   * every other explicit (non-scroll) window move below does.
+   */
+  private _onTablePagePrev(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || tab.windowStart === 0) return;
+    const offset = Math.max(tab.windowStart - tab.pageSize, 0);
+    tab.rows = [];
+    tab.reloadSeq += 1;
+    return this._loadTablePage(tab, offset, tab.pageSize);
+  }
+
+  /** The paging footer's own `>` button -- one `pageSize`-wide step forward, refusing to step past a known total (remounts; see `_onTablePagePrev`'s own doc). */
+  private _onTablePageNext(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    const offset = tab.windowStart + tab.pageSize;
+    if (tab.rowCount !== null && offset >= tab.rowCount) return;
+    tab.rows = [];
+    tab.reloadSeq += 1;
+    return this._loadTablePage(tab, offset, tab.pageSize);
+  }
+
+  /** The paging footer's own Refresh button: re-requests exactly the page currently loaded, not a reset to the top (remounts; see `_onTablePagePrev`'s own doc). */
+  private _onTableRefresh(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    tab.reloadSeq += 1;
+    return this._loadTablePage(tab, tab.windowStart, tab.lastLimit);
   }
 
   private _newTab(): void {
@@ -688,6 +855,19 @@ class BeekeeperQuadraui {
       onToolbarAction: (tabId: string, actionId: string) => this._onToolbarAction(tabId, actionId),
       onRunMenu: (tabId: string) => this._onRunMenu(tabId),
       onResultActivate: (tabId: string, index: number) => this._onResultActivate(tabId, index),
+      onFilterModeToggle: (tabId: string) => this._onTableFilterModeToggle(tabId),
+      onFilterFieldChange: (tabId: string, rowIndex: number, field: string) => this._onTableFilterFieldChange(tabId, rowIndex, field),
+      onFilterOpChange: (tabId: string, rowIndex: number, type: string) => this._onTableFilterOpChange(tabId, rowIndex, type),
+      onFilterConjChange: (tabId: string, rowIndex: number, op: "AND" | "OR") => this._onTableFilterConjChange(tabId, rowIndex, op),
+      onFilterValueChange: (tabId: string, rowIndex: number, value: string) => this._onTableFilterValueChange(tabId, rowIndex, value),
+      onFilterAddRow: (tabId: string) => this._onTableFilterAddRow(tabId),
+      onFilterRemoveRow: (tabId: string, rowIndex: number) => this._onTableFilterRemoveRow(tabId, rowIndex),
+      onFilterRawChange: (tabId: string, value: string) => this._onTableFilterRawChange(tabId, value),
+      onFilterApply: (tabId: string) => this._onTableFilterApply(tabId),
+      onPageSizeChange: (tabId: string, size: number) => this._onTablePageSizeChange(tabId, size),
+      onPagePrev: (tabId: string) => this._onTablePagePrev(tabId),
+      onPageNext: (tabId: string) => this._onTablePageNext(tabId),
+      onRefresh: (tabId: string) => this._onTableRefresh(tabId),
     });
   }
 }

@@ -1,40 +1,40 @@
-  Parity Fixture                           sqlite  Name   [                                        ]
-                                                   Driver SQLite ▾                                  
-                                                   Path   [/path/to/database.sqlite                ]
+ File  Query  View                                                                                  
                                                                                                     
+ D │  SQ Parity Fixture                      sqlite      MY          TI          SR                █
+ Q │                                                   MySQL        TiDB     StarRocks             █
+ H │                                                     MA          PG          SQ                █
+   │                                                  MariaDB     Postgres     SQLite              █
+   │                                                     LS          MS          RS                ░
+   │                                                   LibSQL    SQL Server Amazon Reds…           ░
+   │                                                     CR          GG          OR                ░
+   │                                                CockroachDB GreengageDB    Oracle              ░
+   │                                                     CS          SC          BQ                ░
+   │                                                 Path              [/path/to/database.sqlite   ]
+   │                                                 Name              [                           ]
+   │                                                 Remember password [x]                          
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │[ New ]         [ Browse... ]   [ Save ]        [ Remove ]      [ Test ]        [ Connect ]     
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+ S │Not connected                                                                                   
                                                                                                     
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-[ New ]          [ Browse... ]   [ Save ]         [ Remove ]       [ Test ]        [ Connect ]      
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-Not connected                                                                                       

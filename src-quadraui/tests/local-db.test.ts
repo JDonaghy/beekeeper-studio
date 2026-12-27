@@ -126,3 +126,92 @@ test("selectTop on an unknown table rejects with the driver's message", async ()
     );
   });
 });
+
+test("selectTop's builder-mode filters narrow both the page and the reported total", async () => {
+  await withSchemaFixture(async (session) => {
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      filters: [{ field: "price", type: ">", value: "0.4" }],
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(page)), page);
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "bolt"]);
+    // The total is the filtered count, not the whole table's 3 rows.
+    assert.equal(page.totalRows, 2);
+  });
+});
+
+test("selectTop's builder-mode filters AND/OR-join multiple clauses", async () => {
+  await withSchemaFixture(async (session) => {
+    const andPage = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      filters: [
+        { field: "price", type: ">", value: "0.4" },
+        { field: "name", type: "=", value: "bolt", op: "AND" },
+      ],
+    });
+    assert.deepEqual(andPage.rows.map((r) => r[1]), ["bolt"]);
+    assert.equal(andPage.totalRows, 1);
+
+    const orPage = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      filters: [
+        { field: "name", type: "=", value: "nut" },
+        { field: "name", type: "=", value: "washer", op: "OR" },
+      ],
+    });
+    assert.deepEqual(orPage.rows.map((r) => r[1]), ["nut", "washer"]);
+    assert.equal(orPage.totalRows, 2);
+  });
+});
+
+test("selectTop's builder-mode filters drop an incomplete row and support is-null/in", async () => {
+  await withSchemaFixture(async (session) => {
+    // A second, still-blank clause (the builder's own "Add filter" row
+    // before a value is typed) is dropped rather than erroring.
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      filters: [
+        { field: "name", type: "in", value: "nut,washer" },
+        { field: "price", type: "=", value: "", op: "AND" },
+      ],
+    });
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "washer"]);
+    assert.equal(page.totalRows, 2);
+
+    const nullPage = await session.selectTop("line_items", {
+      offset: 0,
+      limit: 10,
+      filters: [{ field: "qty", type: "is not" }],
+    });
+    assert.equal(nullPage.totalRows, 3);
+  });
+});
+
+test("selectTop's raw filter mode runs the WHERE-clause body verbatim", async () => {
+  await withSchemaFixture(async (session) => {
+    const page = await session.selectTop("widgets", {
+      offset: 0,
+      limit: 10,
+      orderBy: [{ column: "id", direction: "ASC" }],
+      filters: "price > 0.4",
+    });
+    assert.deepEqual(page.rows.map((r) => r[1]), ["nut", "bolt"]);
+    assert.equal(page.totalRows, 2);
+  });
+});
+
+test("selectTop treats an empty filter the same as no filter at all", async () => {
+  await withSchemaFixture(async (session) => {
+    const emptyArray = await session.selectTop("widgets", { offset: 0, limit: 10, filters: [] });
+    assert.equal(emptyArray.totalRows, 3);
+    const emptyRaw = await session.selectTop("widgets", { offset: 0, limit: 10, filters: "" });
+    assert.equal(emptyRaw.totalRows, 3);
+  });
+});

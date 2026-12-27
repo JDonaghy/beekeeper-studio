@@ -37,8 +37,8 @@ interface SidebarOptions {
   columnsByTable: ColumnsByTable;
   filterQuery: string;
   onFilterChange: (value: string) => void;
-  onToggleExpand: (path: number[]) => void;
-  onActivateTable: (path: number[]) => void;
+  onToggleExpand: (path: number[]) => Promise<void> | void;
+  onActivateTable: (path: number[]) => Promise<void> | void;
 }
 
 interface TableEntry {
@@ -122,11 +122,21 @@ function renderSidebar(options: SidebarOptions) {
   });
   const tree = Tree(treeRows(options.tables, options.expandedTables, options.columnsByTable, options.filterQuery), {
     id: "sidebar:tree",
+    // Returned for the same reason `onActivate` below returns its own
+    // call: `_toggleTable`'s lazy `listColumns` fetch resolves after this
+    // handler itself returns, and only a returned promise reaches
+    // `App.drain`'s own wait.
     onToggleExpand: (path: number[]) => {
-      if (!isHeaderPath(path)) options.onToggleExpand(path);
+      if (!isHeaderPath(path)) return options.onToggleExpand(path);
     },
+    // Returned (not just called): `main.ts`'s own `_openTableTab` resolves
+    // once its table's first page *and* column info have both landed, and
+    // the engine's `App.drain` only ever waits on a callback's own
+    // returned promise -- dropping it here would leave a caller (a
+    // headless test, `tools/parity-shots`'s own TUI dump) racing a render
+    // that may still be mid-flight against a real `DbService`.
     onActivate: (path: number[]) => {
-      if (!isHeaderPath(path)) options.onActivateTable(path);
+      if (!isHeaderPath(path)) return options.onActivateTable(path);
     },
   });
   return Column([filter, tree]);

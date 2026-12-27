@@ -27,46 +27,46 @@
           <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
           <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
         </div>
-        <details><summary>TUI text dump</summary><pre>  Parity Fixture                           sqlite  Name   [                                        ]
-                                                   Driver SQLite ▾                                  
-                                                   Path   [/path/to/database.sqlite                ]
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
+ D │  SQ Parity Fixture                      sqlite      MY          TI          SR                █
+ Q │                                                   MySQL        TiDB     StarRocks             █
+ H │                                                     MA          PG          SQ                █
+   │                                                  MariaDB     Postgres     SQLite              █
+   │                                                     LS          MS          RS                ░
+   │                                                   LibSQL    SQL Server Amazon Reds…           ░
+   │                                                     CR          GG          OR                ░
+   │                                                CockroachDB GreengageDB    Oracle              ░
+   │                                                     CS          SC          BQ                ░
+   │                                                 Path              [/path/to/database.sqlite   ]
+   │                                                 Name              [                           ]
+   │                                                 Remember password [x]                          
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │[ New ]         [ Browse... ]   [ Save ]        [ Remove ]      [ Test ]        [ Connect ]     
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+ S │Not connected                                                                                   
                                                                                                     
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-[ New ]          [ Browse... ]   [ Save ]         [ Remove ]       [ Test ]        [ Connect ]      
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-Not connected                                                                                       
 </pre></details>
       </section>
 
@@ -77,46 +77,46 @@ Not connected
           <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
           <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
         </div>
-        <details><summary>TUI text dump</summary><pre> File  Query                                                                                        
-▾ customers             │Query 1×                                                                 + 
-    id (INTEGER) PK     │                                                                           
-    name (TEXT)         │                                                                           
-    email (TEXT)        │[ Run ]                                                                    
-    created_at (TEXT)   │1 select * from customers                                                  
-▸ orders                │                                                                           
-▸ recent_orders (view)  │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │───────────────────────────────────────────────────────────────────────────
-                        │id                │name              │email            │created_at         
-                        │1                 │Ada Lovelace      │ada@example.com  │2026-01-12         
-                        │2                 │Alan Turing       │alan@example.com │2026-02-03         
-                        │3                 │Grace Hopper      │grace@example.com│2026-02-20         
-                        │4                 │Katherine Johnson │katherine@exampl…│2026-03-01         
-                        │5                 │Margaret Hamilton │margaret@example…│2026-03-14         
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-Query OK                                                                                5 row(s)4 ms
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
+ D │ TABLES                          Query 1×                                                     + 
+ Q │[Filter                        ]                                                                
+ H │                                                                                                
+   │                                 [  Save  │  Run  ][ ▾ ▾ ][  Format  ]                          
+   │                                 1 select * from customers                                      
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │▾ TBL customers                  ───────────────────────────────────────────────────────────────
+   │    PK id (INTEGER) PK           ╭─────────────────────────────────────────────────────────────╮
+   │     name (TEXT)                 │ id           │ name          │ email        │ created_at    │
+   │     email (TEXT)                │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
+   │     created_at (TEXT)           │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
+   │▸ TBL orders                     │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
+   │▸ VW recent_orders (view)        │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
+   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 ╰─────────────────────────────────────────────────────────────╯
+ S │                                  5 rows    5 ms                                      [ Export ]
+Query OKSQLITE                                                                          5 row(s)5 ms
 </pre></details>
       </section>
 
@@ -127,46 +127,46 @@ Query OK                                                                        
           <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
           <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
         </div>
-        <details><summary>TUI text dump</summary><pre> File  Query                                                                                        
-▾ customers             │Query 1× customers×                                                      + 
-    id (INTEGER) PK     │                                                                           
-    name (TEXT)         │                                                                           
-    email (TEXT)        │id                │name              │email            │created_at         
-    created_at (TEXT)   │1                 │Ada Lovelace      │ada@example.com  │2026-01-12         
-▸ orders                │2                 │Alan Turing       │alan@example.com │2026-02-03         
-▸ recent_orders (view)  │3                 │Grace Hopper      │grace@example.com│2026-02-20         
-                        │4                 │Katherine Johnson │katherine@exampl…│2026-03-01         
-                        │5                 │Margaret Hamilton │margaret@example…│2026-03-14         
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-                        │                                                                           
-Query OK                                                                                    5 row(s)
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
+ D │ TABLES                          Query 1× customers×                                          + 
+ Q │[Filter                        ]                                                                
+ H │                                                                                                
+   │                                  id ▾          equals ▾                [Enter Value           ]
+   │                                 [ Raw ][ + ][ Filter ]                                         
+   │                                 ╭─────────────────────────────────────────────────────────────╮
+   │                                 │ 🔑id (INTEGE │ name (TEXT)   │ email (TEXT) │ created_at (T │
+   │                                 │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
+   │                                 │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
+   │                                 │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
+   │                                 │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
+   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │▾ TBL customers                  │                                                             │
+   │    PK id (INTEGER) PK           │                                                             │
+   │     name (TEXT)                 │                                                             │
+   │     email (TEXT)                │                                                             │
+   │     created_at (TEXT)           │                                                             │
+   │▸ TBL orders                     │                                                             │
+   │▸ VW recent_orders (view)        │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 ╰─────────────────────────────────────────────────────────────╯
+ S │                                  50 ▾   [ &lt; ] 1-5 of 5   [ &gt; ]                      [ Refresh ]
+Query OKSQLITE                                                                              5 row(s)
 </pre></details>
       </section>
 
