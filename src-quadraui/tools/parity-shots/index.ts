@@ -12,9 +12,14 @@
 // `apps/studio` install (`pnpm install` from the repo root) and a real,
 // visible `DISPLAY`.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { FIXTURE_DB_PATH } from "./config.ts";
+import path from "node:path";
+import { promisify } from "node:util";
+import { FIXTURE_DB_PATH, PARITY_DIR } from "./config.ts";
 import { writeIndexHtml } from "./index-page.ts";
+
+const execFileAsync = promisify(execFile);
 
 type Target = "quadraui" | "electron" | "tui";
 const ALL_TARGETS: Target[] = ["tui", "quadraui", "electron"];
@@ -53,6 +58,7 @@ async function main() {
     await captureElectron(log("electron"));
   }
 
+  await execFileAsync("python3", [path.join(__dirname, "compose.py"), PARITY_DIR]);
   const outPath = writeIndexHtml();
   console.log(`\nWrote ${outPath}`);
 }

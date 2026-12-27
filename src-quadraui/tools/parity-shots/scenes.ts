@@ -1,0 +1,85 @@
+// How the quadraui shell reaches each parity screen, shared by the TUI dump
+// (`tui-dump.ts`) and the native capture (`scene.ts`). Everything is
+// addressed by widget id or visible text through `@quadraui/node/testing`,
+// never by pixel position, so a layout change can't send a step astray.
+
+import { FIXTURE_DB_PATH, type ScreenId } from "./config.ts";
+
+/** A `ConnectionStore` backed by a plain in-memory map, pre-seeded with the fixture connection -- never touches a real appdb. */
+export function fakeConnectionStoreSeededWithFixture() {
+  const rows = new Map<number, Record<string, unknown>>([
+    [1, { id: 1, name: "Parity Fixture", driver: "sqlite", rememberPassword: false, path: FIXTURE_DB_PATH }],
+  ]);
+  let nextId = 2;
+  return {
+    async list() {
+      return Array.from(rows.values()).map((r) => ({ id: r.id, name: r.name, driver: r.driver }));
+    },
+    async get(id: number) {
+      const row = rows.get(id);
+      return row ? { ...row } : null;
+    },
+    async save(input: { id?: number } & Record<string, unknown>) {
+      const id = input.id ?? nextId++;
+      const record = { ...input, id };
+      rows.set(id, record);
+      return { ...record };
+    },
+    async remove(id: number) {
+      rows.delete(id);
+    },
+  };
+}
+
+// Loosely typed: `BeekeeperQuadraui` and the harness come from `require`.
+type Shell = any;
+type Harness = any;
+
+async function settle(bq: Shell, h: Harness): Promise<void> {
+  await bq.app.drain(10000);
+  h.refresh();
+}
+
+/** The connection screen with the seeded fixture connection selected. */
+async function toConnections(bq: Shell, h: Harness): Promise<void> {
+  h.clickText("Parity Fixture");
+  await settle(bq, h);
+}
+
+/** Connected to the fixture, `select * from customers` run in the first query tab, `customers` expanded in the sidebar. */
+async function toWorkspace(bq: Shell, h: Harness): Promise<void> {
+  h.clickText("Connect");
+  await settle(bq, h);
+  bq.tabs[0].doc.setText("select * from customers");
+  h.clickText("Run");
+  await settle(bq, h);
+  h.find({ id: "sidebar:tree" }).row({ index: 0 }).toggle();
+  await settle(bq, h);
+}
+
+/** Drives a freshly constructed (and `ready`) shell from launch to `screen`. */
+export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Promise<void> {
+  h.refresh();
+  await toConnections(bq, h);
+  if (screen === "connections") return;
+  await toWorkspace(bq, h);
+  if (screen === "workspace") return;
+  if (screen === "table-tab") {
+    h.find({ id: "sidebar:tree" }).row({ index: 0 }).activate();
+    await settle(bq, h);
+    return;
+  }
+  if (screen === "quick-search") {
+    h.press("p", { ctrl: true });
+    await settle(bq, h);
+    return;
+  }
+  if (screen === "context-menu") {
+    // The sidebar row's label; a bare "customers" would also match the
+    // query text in the editor.
+    h.rightClickText("TBL customers");
+    await settle(bq, h);
+    return;
+  }
+  throw new Error(`No scene for screen "${screen}"`);
+}

@@ -22,31 +22,31 @@
 
       <section>
         <h2>Connection screen</h2>
-        <p class="setup">App just launched, one saved connection (the fixture) in the list, nothing selected.</p>
+        <p class="setup">One saved connection (the fixture, SQLite) in the list, selected, its form showing.</p>
         <div class="shots">
-          <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
-          <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
+          <figure><figcaption>Electron</figcaption><img src="connections/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="connections/quadraui.png" alt="quadraui"></figure>
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
- D │  SQ Parity Fixture                      sqlite      MY          TI          SR                █
- Q │                                                   MySQL        TiDB     StarRocks             █
- H │                                                     MA          PG          SQ                █
-   │                                                  MariaDB     Postgres     SQLite              █
-   │                                                     LS          MS          RS                ░
-   │                                                   LibSQL    SQL Server Amazon Reds…           ░
-   │                                                     CR          GG          OR                ░
-   │                                                CockroachDB GreengageDB    Oracle              ░
-   │                                                     CS          SC          BQ                ░
-   │                                                 Path              [/path/to/database.sqlite   ]
-   │                                                 Name              [                           ]
-   │                                                 Remember password [x]                          
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
+ D │╭─SQ Parity Fixture                      sqlite╮     MY          TI          SR                █
+ Q ││                                              │   MySQL        TiDB     StarRocks             █
+ H ││                                              │     MA          PG          SQ                █
+   ││                                              │  MariaDB     Postgres     SQLite              █
+   ││                                              │     LS          MS          RS                ░
+   ││                                              │   LibSQL    SQL Server Amazon Reds…           ░
+   ││                                              │     CR          GG          OR                ░
+   ││                                              │CockroachDB GreengageDB    Oracle              ░
+   ││                                              │     CS          SC          BQ                ░
+   ││                                              │ Path              [/home/john/src/beekeeper-qu]
+   ││                                              │ Name              [Parity Fixture             ]
+   ││                                              │ Remember password [ ]                          
+   ││                                              │                                                
+   ││                                              │                                                
+   ││                                              │                                                
+   ││                                              │                                                
+   ││                                              │                                                
+   │╰──────────────────────────────────────────────╯                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -74,8 +74,8 @@
         <h2>Workspace: sidebar expanded, query tab with results</h2>
         <p class="setup">Connected to the fixture; sidebar&#39;s `customers` table expanded; a query tab has run `select * from customers` and shows its rows.</p>
         <div class="shots">
-          <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
-          <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
+          <figure><figcaption>Electron</figcaption><img src="workspace/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="workspace/quadraui.png" alt="quadraui"></figure>
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
@@ -113,10 +113,10 @@
    │                                 │                                                             │
    │                                 │                                                             │
    │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 ╰─────────────────────────────────────────────────────────────╯
- S │                                  5 rows    5 ms                                      [ Export ]
-Query OKSQLITE                                                                          5 row(s)5 ms
+   │                                 │                               ┌────────────────────────────┐│
+   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
+ S │                                  5 rows    3 ms                 └────────────────────────────┘]
+Query OKSQLITE                                                                          5 row(s)3 ms
 </pre></details>
       </section>
 
@@ -124,8 +124,8 @@ Query OKSQLITE                                                                  
         <h2>Table tab</h2>
         <p class="setup">The `customers` table opened from the sidebar as its own tab, showing a page of rows.</p>
         <div class="shots">
-          <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
-          <figure><figcaption>quadraui</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
+          <figure><figcaption>Electron</figcaption><img src="table-tab/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="table-tab/quadraui.png" alt="quadraui"></figure>
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
@@ -163,9 +163,9 @@ Query OKSQLITE                                                                  
    │                                 │                                                             │
    │                                 │                                                             │
    │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 ╰─────────────────────────────────────────────────────────────╯
- S │                                  50 ▾   [ &lt; ] 1-5 of 5   [ &gt; ]                      [ Refresh ]
+   │                                 │                               ┌────────────────────────────┐│
+   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
+ S │                                  50 ▾   [ &lt; ] 1-5 of 5   [ &gt; ]  └────────────────────────────┘]
 Query OKSQLITE                                                                              5 row(s)
 </pre></details>
       </section>
@@ -174,20 +174,100 @@ Query OKSQLITE                                                                  
         <h2>Quick search open</h2>
         <p class="setup">The quick-search/command palette overlay opened over the workspace.</p>
         <div class="shots">
-          <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
-          <figure><figcaption>quadraui</figcaption><div class="missing">not implemented yet in the quadraui shell (M2+)</div></figure>
+          <figure><figcaption>Electron</figcaption><img src="quick-search/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="quick-search/quadraui.png" alt="quadraui"></figure>
         </div>
-        
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+                                                                                                    
+ D │ TABLES                          ╭─ Go to Table ────────────────────────────────────────────[L]╮
+ Q │[Filter                        ] │&gt;                                                            │
+ H │                                 ├─────────────────────────────────────────────────────────────┤
+   │                                 │▶ TBL customers                                              │
+   │                                 │  TBL orders                                                 │
+   │                                 │  VW recent_orders (view)                                    │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │▾ TBL customers                  │                                                             │
+   │    PK id (INTEGER) PK           │                                                             │
+   │     name (TEXT)                 │                                                             │
+   │     email (TEXT)                │                                                             │
+   │     created_at (TEXT)           │                                                             │
+   │▸ TBL orders                     │                                                             │
+   │▸ VW recent_orders (view)        │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                               ┌────────────────────────────┐│
+   │                                 │                               │Connected: Parity Fixture × ││
+ S │                                 ╰───────────────────────────────└────────────────────────────┘╯
+Query OKSQLITE                                                                          5 row(s)4 ms
+</pre></details>
       </section>
 
       <section>
         <h2>Right-click menu on a table</h2>
         <p class="setup">A right-click on the `customers` row in the sidebar, with its context menu open.</p>
         <div class="shots">
-          <figure><figcaption>Electron</figcaption><div class="missing">not captured yet -- run parity-shots</div></figure>
-          <figure><figcaption>quadraui</figcaption><div class="missing">not implemented yet in the quadraui shell (M2+)</div></figure>
+          <figure><figcaption>Electron</figcaption><img src="context-menu/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="context-menu/quadraui.png" alt="quadraui"></figure>
         </div>
-        
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+                                                                                                    
+ D │ TABLES                          Query 1×                                                     + 
+ Q │[Filter                        ]                                                                
+ H │                                                                                                
+   │                                 [  Save  │  Run  ][ ▾ ▾ ][  Format  ]                          
+   │                                 1 select * from customers                                      
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │        ┌────────────┐                                                                          
+   │▾ TBL cu│ Open       │           ───────────────────────────────────────────────────────────────
+   │    PK i│ Copy Name  │           ╭─────────────────────────────────────────────────────────────╮
+   │     nam│ Refresh    │           │ id           │ name          │ email        │ created_at    │
+   │     ema└────────────┘           │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
+   │     created_at (TEXT)           │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
+   │▸ TBL orders                     │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
+   │▸ VW recent_orders (view)        │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
+   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                                                             │
+   │                                 │                               ┌────────────────────────────┐│
+   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
+ S │                                  5 rows    2 ms                 └────────────────────────────┘]
+Query OKSQLITE                                                                          5 row(s)2 ms
+</pre></details>
       </section>
 </body>
 </html>

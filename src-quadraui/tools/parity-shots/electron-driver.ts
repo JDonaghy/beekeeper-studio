@@ -1,90 +1,166 @@
-// Drives the upstream Electron app through the same screens, screenshotting
-// each into `parity/<screen>/electron.png`.
+// Drives the upstream Electron app through every parity screen and
+// screenshots each into `parity/<screen>/electron.png`, with no human input.
 //
-// Unlike `quadraui-driver.ts`, this does not click through fixed pixel
-// coordinates: this script has no way to tune or verify them against the
-// real Vue app's own layout (see the README's "Known limitations" --
-// `apps/studio` does not build in every environment this tool runs in,
-// and CLAUDE.md rules out changing it to make capturing easier). Instead
-// it automates only what is generic and keyboard-driven (launching the
-// app, isolating its profile directory, sizing/placing its window, Quick
-// Search's documented `Ctrl+P` accelerator -- see `apps/studio/src/
-// common/menus/MenuItems.ts`'s `quickSearch` entry) and pauses for a
-// human to drive the rest: get the fixture connected, the query run, the
-// table opened, exactly the "or document a manual step" this tool's
-// issue calls for.
+// The app is the built `apps/studio` bundle (`pnpm -F beekeeper-studio
+// build`), started in upstream's own test mode (`TEST_MODE=1`, the switch its
+// Playwright E2E suite uses: it loads the built renderer instead of a dev
+// server and keeps its app db in `./tmp` under the working directory). It
+// runs on a throwaway `Xvfb` display from a temp working directory and `HOME`,
+// so neither the operator's screen nor their real Beekeeper profile is
+// touched. Playwright attaches over the Chrome DevTools protocol and steps
+// through the screens with the same kinds of locators upstream's
+// `apps/studio/e2e` page components use (test ids, roles, visible text).
+//
+// The window is dark: `GTK_THEME=Adwaita:dark` makes Electron report a dark
+// system theme, and the page's `prefers-color-scheme` is emulated as dark.
+// `XDG_CONFIG_HOME` is deliberately left alone: pointing it at the temp
+// directory makes GTK ignore `GTK_THEME` and the app comes up light.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
-import { placeWindow, pressKey, sleep, waitForWindow } from "./window.ts";
-import { captureWindow } from "./capture.ts";
-import { FIXTURE_DB_PATH, REPO_ROOT, WINDOW_HEIGHT, WINDOW_WIDTH, type ScreenId, screenDir } from "./config.ts";
+import { createRequire } from "node:module";
+import { startXvfb } from "./xvfb.ts";
+import { placeWindow, sleep, waitForWindow } from "./window.ts";
+import { FIXTURE_DB_PATH, REPO_ROOT, SCREENS, WINDOW_HEIGHT, WINDOW_WIDTH, type ScreenId, screenDir } from "./config.ts";
 
+const STUDIO_DIR = path.join(REPO_ROOT, "apps", "studio");
+const MAIN_JS = path.join(STUDIO_DIR, "dist", "main.js");
+const ELECTRON_BIN = path.join(STUDIO_DIR, "node_modules", "electron", "dist", "electron");
+const CDP_PORT = 9333;
 const WINDOW_TITLE = "Beekeeper Studio";
 
-function waitForEnter(prompt: string): Promise<void> {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(`${prompt}\nPress Enter when ready... `, () => { rl.close(); resolve(); }));
+type Page = any;
+
+async function connectToApp(): Promise<{ browser: any; page: Page }> {
+  const { chromium } = createRequire(path.join(STUDIO_DIR, "package.json"))("playwright");
+  const deadline = Date.now() + 60000;
+  for (;;) {
+    try {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
+      for (;;) {
+        const page = browser.contexts().flatMap((c: any) => c.pages())[0];
+        if (page) return { browser, page };
+        if (Date.now() > deadline) throw new Error("Electron exposed no page");
+        await sleep(300);
+      }
+    } catch (err) {
+      if (Date.now() > deadline) throw err;
+      await sleep(500);
+    }
+  }
 }
 
-/**
- * Three of these five screens need a human driving the app (see this
- * file's own doc), so -- unlike `quadraui-driver.ts`, which runs
- * headless on its own throwaway `Xvfb` -- this runs on `display` (your
- * real `DISPLAY` by default): the window actually appears on your screen
- * for you to click through.
- */
-export async function captureElectron(log: (msg: string) => void, display = process.env.DISPLAY): Promise<void> {
-  if (!display) throw new Error("No DISPLAY set, and the Electron capture needs a real, visible display to drive by hand.");
-  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "parity-electron-home-"));
-  const env = { ...process.env, HOME: profileDir, XDG_CONFIG_HOME: path.join(profileDir, ".config") };
+const sidebarTable = (page: Page, name: string) =>
+  page.locator("span.table-name.truncate", { hasText: name }).first();
 
+export async function captureElectron(log: (msg: string) => void): Promise<void> {
+  if (!fs.existsSync(MAIN_JS)) {
+    throw new Error(`${MAIN_JS} is missing. Build the Electron app first: \`pnpm -F beekeeper-studio build\` from the repo root.`);
+  }
+  if (!fs.existsSync(ELECTRON_BIN)) {
+    throw new Error(`${ELECTRON_BIN} is missing. Install without ELECTRON_SKIP_BINARY_DOWNLOAD so the Electron binary is downloaded.`);
+  }
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "parity-electron-"));
+  fs.mkdirSync(path.join(workDir, "tmp"));
+  const xvfb = await startXvfb(WINDOW_WIDTH, WINDOW_HEIGHT);
   let child: ChildProcess | null = null;
+  let browser: any = null;
   try {
-    log(`Starting \`pnpm -F beekeeper-studio electron:serve\` on ${display} (this builds the dev bundle first -- can take a few minutes)...`);
-    child = spawn("pnpm", ["-F", "beekeeper-studio", "electron:serve"], {
-      cwd: REPO_ROOT,
-      env: { ...env, DISPLAY: display },
-      stdio: "inherit",
+    log(`Starting the Electron app on ${xvfb.display}...`);
+    child = spawn(ELECTRON_BIN, [MAIN_JS, "--disable-gpu", `--remote-debugging-port=${CDP_PORT}`], {
+      cwd: workDir,
+      env: {
+        ...process.env,
+        DISPLAY: xvfb.display,
+        HOME: workDir,
+        TEST_MODE: "1",
+        ELECTRON_DISABLE_SANDBOX: "1",
+        GTK_THEME: "Adwaita:dark",
+      },
+      stdio: "ignore",
+      detached: true,
     });
+    const windowId = await waitForWindow(xvfb.display, WINDOW_TITLE, 60000);
+    await placeWindow(xvfb.display, windowId, WINDOW_WIDTH, WINDOW_HEIGHT);
+    let page: Page;
+    ({ browser, page } = await connectToApp());
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.getByTestId("new-connection").first().waitFor({ timeout: 30000 });
 
-    const windowId = await waitForWindow(display, WINDOW_TITLE, 10 * 60 * 1000);
-    await placeWindow(display, windowId, WINDOW_WIDTH, WINDOW_HEIGHT);
-    await sleep(500);
+    const wanted = new Set(SCREENS.filter((s) => s.electron).map((s) => s.id));
+    const shoot = async (id: ScreenId) => {
+      if (!wanted.has(id)) return;
+      log(`Screen: ${id}`);
+      await sleep(800);
+      fs.mkdirSync(screenDir(id), { recursive: true });
+      await page.screenshot({ path: path.join(screenDir(id), "electron.png"), timeout: 15000 });
+    };
 
-    const shoot = (id: ScreenId) => captureWindow(display, windowId, path.join(screenDir(id), "electron.png"));
+    try {
+      await page.getByText("Don't show again").click({ timeout: 3000 });
+    } catch {
+      // The first-run welcome notice doesn't always appear.
+    }
 
-    await waitForEnter(
-      `Open "${FIXTURE_DB_PATH}" as a new SQLite connection, but do not connect yet, for the connections screen.`,
-    );
-    log("Screen: connections");
+    // Connection screen: the fixture saved as a SQLite connection, and selected.
+    await page.getByTestId("new-connection").first().click();
+    await page.getByTestId("connection-type-sqlite").click();
+    await page.getByTestId("connection-type-picker-next").click();
+    await page.locator("#Database").fill(FIXTURE_DB_PATH);
+    await page.getByPlaceholder("Connection Name").fill("Parity Fixture");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Connection Saved").waitFor({ timeout: 10000 });
+    await page.getByText("Connection Saved").waitFor({ state: "hidden", timeout: 15000 });
     await shoot("connections");
 
-    await waitForEnter(
-      "Connect, expand the `customers` table in the sidebar, and run `select * from customers` in a query tab so its results show.",
-    );
-    log("Screen: workspace");
+    // Workspace: connected, the query run, `customers` expanded.
+    await page.getByRole("button", { name: "Connect" }).click();
+    const editor = page.locator("#tab-0").getByRole("textbox");
+    await editor.waitFor({ timeout: 30000 });
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("select * from customers");
+    await page.keyboard.press("Escape");
+    await page.locator("#tab-0").getByRole("button", { name: "Run" }).click();
+    await page.getByRole("gridcell", { name: "Ada Lovelace" }).first().waitFor({ timeout: 15000 });
+    await sidebarTable(page, "customers")
+      .locator('xpath=ancestor::a//span[contains(@class, "open-close")]')
+      .click();
+    await page.mouse.move(800, 300);
     await shoot("workspace");
 
-    await waitForEnter("Open the `customers` table from the sidebar as its own tab.");
-    log("Screen: table-tab");
-    await shoot("table-tab");
-
-    log("Opening quick search (Ctrl+P)...");
-    await pressKey(display, windowId, "ctrl+p");
-    await sleep(500);
-    log("Screen: quick-search");
+    // Quick search over the workspace.
+    await page.keyboard.press("Control+p");
+    await page.getByPlaceholder("Quick Search").waitFor({ timeout: 5000 });
     await shoot("quick-search");
-    await pressKey(display, windowId, "Escape");
+    await page.keyboard.press("Escape");
 
-    await waitForEnter("Right-click the `customers` row in the sidebar so its context menu is open.");
-    log("Screen: context-menu");
+    // Right-click menu on the `customers` table.
+    await sidebarTable(page, "customers").click({ button: "right" });
+    await page.getByText("View Data").waitFor({ timeout: 5000 });
     await shoot("context-menu");
+
+    // Table tab: `customers` opened as its own tab, through the menu's View Data.
+    await page.getByText("View Data").click();
+    await sleep(2000);
+    await page.mouse.move(800, 300);
+    await shoot("table-tab");
   } finally {
-    child?.kill();
-    fs.rmSync(profileDir, { recursive: true, force: true });
+    try {
+      await browser?.close();
+    } catch {
+      // Closing a CDP connection to an app that is about to be killed can throw.
+    }
+    if (child?.pid) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    await xvfb.stop();
+    fs.rmSync(workDir, { recursive: true, force: true });
   }
 }
