@@ -524,9 +524,8 @@ class BeekeeperQuadraui {
    * back only the `MenuButton`'s own id, no position or rect, and
    * `QuiApp.widgetState` has no bounds lookup for any widget kind -- there
    * is no real anchor this method can compute from the data the library
-   * gives it (see `ui/tabs.ts`'s own gap list; filed against
-   * JDonaghy/quadraui). A `"context_menu"` overlay's `anchor` argument is
-   * mandatory -- `showOverlay` raises `InvalidDescriptorError` for `null`
+   * gives it (see `ui/tabs.ts`'s own gap list; JDonaghy/quadraui#3647).
+   * A `"context_menu"` overlay's `anchor` argument is mandatory -- `showOverlay` raises `InvalidDescriptorError` for `null`
    * -- so `{ x: 0, y: 0 }` is the only value this call can pass; it is a
    * known-wrong placeholder (the dropdown paints at the surface's
    * top-left, over the menu bar, not under the chevron), not a chosen
@@ -542,6 +541,9 @@ class BeekeeperQuadraui {
           { id: `${tabId}:run-selection`, label: cell("Run selection") },
         ],
       },
+      // Placeholder anchor: `ToolbarStrip.onMenu` passes no rect, so the
+      // dropdown opens at the surface's top-left, not under the chevron.
+      // TODO(JDonaghy/quadraui#3647): pass the chevron's rect once onMenu carries it.
       { x: 0, y: 0 },
     );
   }

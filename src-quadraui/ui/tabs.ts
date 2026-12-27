@@ -25,8 +25,8 @@
 //   position or rect -- confirmed at the wire level, not just missing JS
 //   bindings -- and `QuiApp.widgetState` has no bounds field for any
 //   widget kind either, so nothing in the library can tell `main.ts`'s own
-//   `_onRunMenu` where the chevron actually painted. Filed upstream rather
-//   than faked with a made-up screen position; see `_onRunMenu`'s own doc.
+//   `_onRunMenu` where the chevron actually painted, and the dropdown opens
+//   at the surface's top-left (JDonaghy/quadraui#3647; see `_onRunMenu`).
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
 // height when its own `size` is omitted, the same as the sibling it sits
