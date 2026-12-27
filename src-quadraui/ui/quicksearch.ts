@@ -72,7 +72,7 @@ function renderQuickSearch(options: QuickSearchOptions) {
     onQueryChange: options.onQueryChange,
     onSelect: options.onSelect,
     onConfirm: (idx: number) => {
-      const entry = filterQuickSearch(options.tables, options.query)[idx];
+      const entry = entries[idx];
       if (entry) options.onConfirm(entry.index);
     },
     onClose: options.onClose,

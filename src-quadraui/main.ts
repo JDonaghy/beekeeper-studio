@@ -412,12 +412,20 @@ class BeekeeperQuadraui {
       .then((id: string) => (id === "reconnect" ? this._reconnect() : this._disconnectToConnectionsScreen()));
   }
 
-  /** The lost-connection dialog's own Reconnect: a fresh `DbService.connect` against the same `ConnectionSpec` the live session opened with. */
+  /**
+   * The lost-connection dialog's own Reconnect: a fresh `DbService.connect`
+   * against the same `ConnectionSpec` the live session opened with. The
+   * old session is already dead (that's why the dialog is open), but
+   * closes it best-effort first anyway, in case its driver left the pool
+   * half-open rather than fully releasing it.
+   */
   private _reconnect(): Promise<void> {
     if (!this._connectionSpec) return Promise.resolve();
     this.status = "Reconnecting...";
-    return this.db
-      .connect(this._connectionSpec)
+    const oldSession = this.session;
+    const closingOld = oldSession ? oldSession.close().catch(() => {}) : Promise.resolve();
+    return closingOld
+      .then(() => this.db.connect(this._connectionSpec as ConnectionSpec))
       .then((session) => {
         this.session = session;
         this.status = "Connected";
@@ -428,14 +436,34 @@ class BeekeeperQuadraui {
       });
   }
 
-  /** The lost-connection dialog's own Disconnect: back to the connections screen -- see `screen`'s own doc for why this is the only way there. */
+  /**
+   * The lost-connection dialog's own Disconnect: back to the connections
+   * screen -- see `screen`'s own doc for why this is the only way there.
+   * Clears every piece of workspace state the dropped session owned
+   * (`tables`, `expandedTables`, `columnsByTable` is keyed by table
+   * *index*, so a stale entry under a new connection's table list would
+   * show the wrong columns; `tabs`/`activeTabIndex`, `_connectionSpec`,
+   * `sidebarFilter`), so the next `_onConnectClick` starts from a clean
+   * slate rather than mixing the old database's cached rows into the new
+   * one's sidebar/tabs.
+   */
   private _disconnectToConnectionsScreen(): Promise<void> {
     const closing = this.session ? this.session.close().catch(() => {}) : Promise.resolve();
     return closing.then(() => {
       this.session = null;
+      this._connectionSpec = null;
       this.connectionType = null;
       this.screen = "connections";
       this.status = "Disconnected";
+      this.tables = [];
+      this.expandedTables = new Set();
+      this.columnsByTable = new Map();
+      this.sidebarFilter = "";
+      this.tabs = [];
+      this.activeTabIndex = 0;
+      this._tabSeq = 0;
+      this._tableTabSeq = 0;
+      this._newTab();
     });
   }
 
@@ -1028,6 +1056,8 @@ class BeekeeperQuadraui {
       // refetch, ...), but this handler's own return value is a
       // synchronous "did you claim this event" signal -- fire the pick
       // and claim the event regardless of how long its own promise takes.
+      // Its result repaints whenever the next tick or event triggers a
+      // render, not the moment the promise settles; nothing here awaits it.
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:")) this._onResultContextPick(id);
       else this._onRunMenuPick(id);

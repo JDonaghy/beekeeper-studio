@@ -171,7 +171,11 @@ test("saving a connection shows a 'Saved' toast", async () => {
     h.clickText("Save");
     await bq.app.drain(5000);
     h.refresh();
-    h.assertText("Saved My Connection");
+    h.assertText(toastText("Saved My Connection"));
+
+    h.tick(24);
+    h.refresh();
+    h.assertNotText(toastText("Saved My Connection"));
   } finally {
     h.close();
   }
@@ -188,8 +192,12 @@ test("an ordinary query error shows a toast instead of the lost-connection dialo
     h.clickText("Run");
     await bq.app.drain(5000);
     h.refresh();
-    h.assertText("Query failed: syntax error near 'bad'");
+    h.assertText(toastText("Query failed: syntax error near 'bad'"));
     h.assertNotText("Lost Connection");
+
+    h.tick(24);
+    h.refresh();
+    h.assertNotText(toastText("Query failed: syntax error near 'bad'"));
   } finally {
     h.close();
   }
@@ -251,6 +259,125 @@ test("Disconnect on the lost-connection dialog returns to the connections screen
 
     assert.equal(bq.screen, "connections");
     assert.equal(bq.session, null);
+  } finally {
+    h.close();
+  }
+});
+
+/**
+ * A `fakeDb` whose `listTables`/`listColumns` differ per `connect()` call,
+ * so a test can tell "the first database's cached sidebar/tab state" apart
+ * from "the second database's own". The first connect sees `fruit`/`veggies`
+ * (same as `fakeDb`'s own fixture); the second sees a single unrelated
+ * `zzz` table, so if `expandedTables`/`columnsByTable` (keyed by table
+ * *index*) or `tabs` ever carried over from the first connection, `zzz`
+ * (now at index 0) would wrongly show the first database's cached `fruit`
+ * columns, or a stale tab would still point at a table that's gone.
+ */
+function fakeDbWithDistinctSchemaPerConnect() {
+  let sessionsOpened = 0;
+  return {
+    async connect() {
+      sessionsOpened += 1;
+      const generation = sessionsOpened;
+      return {
+        sessionId: generation,
+        async query(sql: string) {
+          if (sql === "dropped") throw new Error("Connection terminated unexpectedly");
+          return [{ columns: ["id"], rows: [[1]], rowCount: 1 }];
+        },
+        async listTables() {
+          return generation === 1
+            ? [
+                { name: "fruit", schema: null, kind: "table" },
+                { name: "veggies", schema: null, kind: "table" },
+              ]
+            : [{ name: "zzz", schema: null, kind: "table" }];
+        },
+        async listColumns(table: string) {
+          return [{ name: `${table}-col-gen${generation}`, dataType: "integer", nullable: false, primaryKey: false }];
+        },
+        async selectTop() {
+          return { columns: ["id"], rows: [[1]], rowCount: 1, totalRows: 1 };
+        },
+        async close() {},
+      };
+    },
+  };
+}
+
+test("disconnecting and connecting to a different database leaves no stale sidebar/tab state behind", async () => {
+  const bq = new BeekeeperQuadraui(100, 45, fakeDbWithDistinctSchemaPerConnect(), fakeConnectionStore());
+  await bq.ready;
+  const h = harness(bq.app);
+  try {
+    bq.form.path = "mem1";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    h.refresh();
+    h.tick(24);
+    h.refresh();
+
+    // Expand "fruit" (index 0), open a tab for "veggies", and set a sidebar
+    // filter -- all state the old database owns.
+    h.find({ id: "sidebar:tree" }).row("fruit").toggle();
+    await bq.app.drain(5000);
+    h.find({ id: "sidebar:tree" }).row("veggies").activate();
+    await bq.app.drain(5000);
+    bq.sidebarFilter = "veg";
+    h.refresh();
+    assert.equal(bq.expandedTables.has(0), true);
+    assert.ok(bq.columnsByTable.has(0));
+    assert.ok(bq.tabs.some((t) => t.kind === "table"));
+
+    // Drop the connection and disconnect from the lost-connection dialog,
+    // the same path the blocking Disconnect/Reconnect tests above use.
+    const tableTabIndex = bq.tabs.findIndex((t: { kind: string }) => t.kind === "query");
+    bq.tabs[tableTabIndex].doc.setText("dropped");
+    bq.activeTabIndex = tableTabIndex;
+    h.clickText("Run");
+    await bq.app.drain(200);
+    bq.app.step();
+    h.refresh();
+    h.assertText("Lost Connection");
+
+    h.clickText("Disconnect");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    assert.equal(bq.screen, "connections");
+    assert.equal(bq.tables.length, 0);
+    assert.equal(bq.expandedTables.size, 0);
+    assert.equal(bq.columnsByTable.size, 0);
+    assert.equal(bq.sidebarFilter, "");
+    assert.equal(bq.tabs.length, 1);
+    assert.equal(bq.tabs[0].kind, "query");
+
+    // Connect to a different database and confirm nothing from the first
+    // one leaked through.
+    bq.form.path = "mem2";
+    h.clickText("Connect");
+    await bq.app.drain(5000);
+    h.refresh();
+
+    assert.deepEqual(
+      bq.tables.map((t: { name: string }) => t.name),
+      ["zzz"],
+    );
+    assert.equal(bq.expandedTables.size, 0);
+    assert.equal(bq.columnsByTable.size, 0);
+    assert.equal(bq.sidebarFilter, "");
+    assert.equal(bq.tabs.length, 1);
+    assert.equal(bq.tabs[0].kind, "query");
+
+    // Expanding "zzz" (now at index 0) fetches *this* database's columns,
+    // never the first database's cached "fruit" entry.
+    h.find({ id: "sidebar:tree" }).row("zzz").toggle();
+    await bq.app.drain(5000);
+    h.refresh();
+    const columns = bq.columnsByTable.get(0);
+    assert.ok(Array.isArray(columns));
+    assert.equal((columns as { name: string }[])[0].name, "zzz-col-gen2");
   } finally {
     h.close();
   }
