@@ -18,6 +18,16 @@
 // header" (never toggleable, never opens a tab) apart from a real table's
 // `path[0]` without main.ts's own `_toggleTable`/`_openTableTab` needing
 // to know schema headers exist at all.
+//
+// A right-click on a table row (never a schema header, never a column
+// row) opens `TableListContextMenus.ts`'s own trimmed-down menu: Open
+// (same as activating the row), Copy Name and Refresh (re-fetches that
+// table's column list, `main.ts`'s own `_refreshTableColumns`). The menu
+// item ids are fixed strings, not per-row -- `main.ts`'s own
+// `_onSidebarContextMenu` stashes which table they apply to in
+// `_contextMenuTarget` before opening the overlay, since only one
+// `ContextMenuItemActivated` reply ever arrives and it carries just the
+// picked item's id, never which row's menu it came from.
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
@@ -31,6 +41,13 @@ export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
 // past any real table count, but nowhere near `u16::MAX` (65535).
 const HEADER_PATH_BASE = 60_000;
 
+/** The sidebar table row's own context menu -- fixed ids (never per-row; see this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/`_onSidebarContextPick`. */
+const SIDEBAR_TABLE_CONTEXT_MENU_ITEMS = [
+  { id: "sidebar-ctx:open", label: cell("Open") },
+  { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
+  { id: "sidebar-ctx:refresh", label: cell("Refresh") },
+];
+
 interface SidebarOptions {
   tables: TableInfo[];
   expandedTables: Set<number>;
@@ -39,6 +56,7 @@ interface SidebarOptions {
   onFilterChange: (value: string) => void;
   onToggleExpand: (path: number[]) => Promise<void> | void;
   onActivateTable: (path: number[]) => Promise<void> | void;
+  onContextMenu: (index: number, position: { x: number; y: number }) => void;
 }
 
 interface TableEntry {
@@ -138,6 +156,9 @@ function renderSidebar(options: SidebarOptions) {
     onActivate: (path: number[]) => {
       if (!isHeaderPath(path)) return options.onActivateTable(path);
     },
+    onContextMenu: (path: number[], position: { x: number; y: number }) => {
+      if (!isHeaderPath(path) && path.length === 1) options.onContextMenu(path[0], position);
+    },
   });
   return Column([filter, tree]);
 }
@@ -147,4 +168,4 @@ function renderEmptyPanel(message: string) {
   return Column([Text(` ${message}`)]);
 }
 
-module.exports = { renderSidebar, renderEmptyPanel };
+module.exports = { renderSidebar, renderEmptyPanel, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS };
