@@ -26,6 +26,14 @@ export interface QueryTab {
   queryMs: number | null;
   /** The last run's error message, or `null` on success or before the first run. Mutually exclusive with a non-empty `results`: a fresh run clears whichever one it doesn't fill. */
   error: string | null;
+  /**
+   * The editor text as it stood right after this tab was opened or last
+   * saved -- `ui/tabs.ts`'s own tab strip shows the unsaved-changes marker
+   * (`TabOptions.isDirty`) whenever `doc.getText()` no longer matches this.
+   * `_saveTab` (`main.ts`) moves this up to the current text on Save, same
+   * as opening a tab sets it to whatever text it opened with.
+   */
+  savedText: string;
 }
 
 /**
@@ -56,6 +64,8 @@ export interface TableTab {
   title: string;
   tableName: string;
   schema: string | null;
+  /** `TableInfo["kind"]` (`services/db.ts`) at the moment this tab opened -- which tab-strip icon `ui/tabs.ts`'s own `renderTabsArea` picks, table vs. view. */
+  entityKind: "table" | "view";
   columns: string[];
   /**
    * `columns`' own type/primary-key metadata, fetched once (`DbSession.

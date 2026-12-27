@@ -21,11 +21,13 @@
 //   query fails because the driver's own connection dropped
 //   (`isConnectionLostError`) -- that needs a decision, not just a notice;
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`) and on a results
+//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row,
-//   `_onResultContextMenu`) -- `_contextMenuTarget` carries which row a
-//   picked item applies to, since every menu below uses fixed item ids
-//   (see `ui/sidebar.ts`/`ui/tabs.ts`'s own doc on why).
+//   `_onResultContextMenu`), and on a tab strip entry (Close/Close
+//   Others/Close All/Close Tabs to Right/Duplicate, `_onTabContextMenu`)
+//   -- `_contextMenuTarget` carries which row/tab a picked item applies
+//   to, since every menu below uses fixed item ids (see `ui/sidebar.ts`/
+//   `ui/tabs.ts`'s own doc on why).
 //
 // The theme applied is one of `ui/themes.generated.ts`'s `THEMES` --
 // generated from Beekeeper's own `apps/studio/public/themes/*/style.css`
@@ -55,11 +57,11 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { keyName, ShellApp, Text } = require("@quadraui/node/app");
+const { keyInfo, keyName, ShellApp, Text } = require("@quadraui/node/app");
 const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
 const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
-const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems } = require("./ui/tabs.ts");
+const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems, tabContextMenuItems } = require("./ui/tabs.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
@@ -113,7 +115,8 @@ function isConnectionLostError(message: string): boolean {
  */
 type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
-  | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number };
+  | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number }
+  | { kind: "tab"; index: number };
 
 class BeekeeperQuadraui {
   app: InstanceType<typeof ShellApp>;
@@ -519,7 +522,7 @@ class BeekeeperQuadraui {
       return;
     }
     this._tableTabSeq += 1;
-    const tab = createTableTab(`table:${this._tableTabSeq}`, table.name, table.schema);
+    const tab = createTableTab(`table:${this._tableTabSeq}`, table.name, table.schema, table.kind);
     this.tabs.push(tab);
     this.activeTabIndex = this.tabs.length - 1;
     // Both run concurrently (one DB round trip each, neither needs the
@@ -857,6 +860,122 @@ class BeekeeperQuadraui {
   }
 
   /**
+   * Removes `this.tabs[index]` and keeps `activeTabIndex` pointing at a
+   * tab that still exists: the real Beekeeper's own `CoreTabs.close`
+   * confirms an unsaved query tab before closing it, but Save itself is
+   * still an honest placeholder at this tier (`_saveTab`'s own doc) --
+   * asking the user to confirm losing changes a real Save would never
+   * have persisted either would be confirming nothing, so this tier skips
+   * that dialog and always closes.
+   */
+  private _closeTabAt(index: number): void {
+    if (index < 0 || index >= this.tabs.length) return;
+    this.tabs.splice(index, 1);
+    if (this.activeTabIndex > index || this.activeTabIndex >= this.tabs.length) {
+      this.activeTabIndex = Math.max(0, Math.min(this.activeTabIndex, this.tabs.length - 1));
+    }
+  }
+
+  /** The tab strip's own close button (`×`), and the context menu's "Close". */
+  private _closeTab(index: number): void {
+    this._closeTabAt(index);
+  }
+
+  /** The context menu's "Close Others": every tab but `index` closes, which becomes the active (and only) tab. */
+  private _closeOtherTabs(index: number): void {
+    const keep = this.tabs[index];
+    if (!keep) return;
+    this.tabs = [keep];
+    this.activeTabIndex = 0;
+  }
+
+  /** The context menu's "Close All": every tab closes, same as closing them one by one. */
+  private _closeAllTabs(): void {
+    this.tabs = [];
+    this.activeTabIndex = 0;
+  }
+
+  /** The context menu's "Close Tabs to Right": every tab after `index` closes; `index` itself stays, becoming the active tab if it wasn't already. */
+  private _closeTabsToRight(index: number): void {
+    if (index < 0 || index >= this.tabs.length) return;
+    this.tabs = this.tabs.slice(0, index + 1);
+    this.activeTabIndex = Math.min(this.activeTabIndex, index);
+  }
+
+  /**
+   * The context menu's "Duplicate": a query tab's own copy keeps its text
+   * but opens dirty (`CoreTabs.vue`'s own `duplicate` does the same --
+   * the new tab's `unsavedChanges` starts `true`, a fresh `savedText` of
+   * `""` rather than the source tab's own text, regardless of whether the
+   * source itself was dirty). A table tab's own copy opens the same
+   * table/view fresh, as if reopened from the sidebar -- an independent
+   * paging/filter/sort state, not a snapshot of the source tab's own.
+   */
+  private _duplicateTab(index: number): Promise<void> | void {
+    const source = this.tabs[index];
+    if (!source) return;
+    if (source.kind === "query") {
+      this._tabSeq += 1;
+      const tab = createQueryTab(`tab:${this._tabSeq}`, `Query ${this._tabSeq}`, source.doc.getText());
+      tab.savedText = "";
+      this.tabs.splice(index + 1, 0, tab);
+      this.activeTabIndex = index + 1;
+      return;
+    }
+    this._tableTabSeq += 1;
+    const tab = createTableTab(`table:${this._tableTabSeq}`, source.tableName, source.schema, source.entityKind);
+    this.tabs.splice(index + 1, 0, tab);
+    this.activeTabIndex = index + 1;
+    return Promise.all([this._loadTableColumnInfo(tab), this._loadTablePage(tab, 0, tab.lastLimit)]).then(() => {});
+  }
+
+  /**
+   * `Tabs.onReorder` (a tab drag) -- keeps `this.tabs` in the order the
+   * drag ended in (the widget's own strip never owns `tabs` itself; see
+   * `onReorder`'s own doc) and `activeTabIndex` pointing at whichever tab
+   * is active by the time this fires. That's usually the dragged tab
+   * itself: picking a tab up to drag it is also a press on it, which the
+   * strip's own ordinary click handling already activates (its own
+   * `TabActivated`, same as a plain click) before the drag resolves into
+   * a `TabReordered` -- `wasActive` just carries that id across the
+   * splice rather than assuming it's still whichever tab was active
+   * before the gesture started.
+   */
+  private _onTabReorder(fromIndex: number, toIndex: number): void {
+    if (fromIndex === toIndex || fromIndex < 0 || fromIndex >= this.tabs.length) return;
+    const wasActive = this.tabs[this.activeTabIndex]?.id;
+    const [moved] = this.tabs.splice(fromIndex, 1);
+    this.tabs.splice(toIndex, 0, moved);
+    if (wasActive !== undefined) {
+      const newActive = this.tabs.findIndex((t) => t.id === wasActive);
+      if (newActive !== -1) this.activeTabIndex = newActive;
+    }
+  }
+
+  /** Middle-click on a tab -- the conventional "close this tab" gesture, same as the close button. */
+  private _onTabMiddleClick(index: number): void {
+    this._closeTabAt(index);
+  }
+
+  /** A right-click on a tab's body -- opens `ui/tabs.ts`'s own fixed-id menu, stashing which tab it applies to in `_contextMenuTarget`. */
+  private _onTabContextMenu(index: number, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "tab", index };
+    this.app.actions.showOverlay("context_menu", { items: tabContextMenuItems() }, position);
+  }
+
+  /** `ContextMenuItemActivated`'s own pick for the tab strip's own menu. */
+  private _onTabContextPick(id: string): Promise<void> | void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "tab") return;
+    if (id === "tab-ctx:close") return this._closeTab(target.index);
+    if (id === "tab-ctx:close-others") return this._closeOtherTabs(target.index);
+    if (id === "tab-ctx:close-all") return this._closeAllTabs();
+    if (id === "tab-ctx:close-to-right") return this._closeTabsToRight(target.index);
+    if (id === "tab-ctx:duplicate") return this._duplicateTab(target.index);
+  }
+
+  /**
    * Runs `sql` against `tab`, filling its `results` (one entry per
    * statement `sql` turned out to hold -- `DbSession.query`'s own doc) or
    * its `error`, whichever the run actually produced. Every "Run"/"Run
@@ -954,7 +1073,11 @@ class BeekeeperQuadraui {
    * convention `_onShellEvent`'s Settings branch follows, rather than a
    * fake save.
    */
-  private _saveTab(_index: number): void {
+  private _saveTab(index: number): void {
+    const tab = this.tabs[index];
+    // The unsaved-changes marker still clears on Save even though nothing
+    // is persisted yet -- `tab.savedText`'s own doc.
+    if (tab && tab.kind === "query") tab.savedText = tab.doc.getText();
     this.status = "Save (not wired yet)";
   }
 
@@ -1060,12 +1183,30 @@ class BeekeeperQuadraui {
       // render, not the moment the promise settles; nothing here awaits it.
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:")) this._onResultContextPick(id);
+      else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else this._onRunMenuPick(id);
       return true;
     }
     const keyPressed = (event as { KeyPressed?: { modifiers?: { ctrl?: boolean } } }).KeyPressed;
     if (this.screen === "workspace" && !this.quickSearchOpen && keyPressed?.modifiers?.ctrl && keyName(event) === "p") {
       this._openQuickSearch();
+      return true;
+    }
+    // Ctrl+T/Ctrl+W (new/close tab): claimed here too, ahead of the
+    // focused-editor check, the same reasoning as Ctrl+P above. Read
+    // through `keyInfo` rather than `event.KeyPressed` directly -- unlike
+    // a `CodeEditor`'s own keys (never routed through the typed dispatch,
+    // see this method's own top doc), a key pressed while the tab strip
+    // itself holds focus (e.g. right after a tab click) arrives scoped
+    // inside `{"TabBar": [id, {KeyPressed: ...}]}`, which `keyInfo` (unlike
+    // a plain `event.KeyPressed` read) still unwraps.
+    const info = keyInfo(event);
+    if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "t") {
+      this._newTab();
+      return true;
+    }
+    if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "w") {
+      if (this.tabs.length > 0) this._closeTabAt(this.activeTabIndex);
       return true;
     }
     const focusedId = this.app._focusedId as string | null;
@@ -1191,6 +1332,10 @@ class BeekeeperQuadraui {
       onPagePrev: (tabId: string) => this._onTablePagePrev(tabId),
       onPageNext: (tabId: string) => this._onTablePageNext(tabId),
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
+      onClose: (index: number) => this._closeTab(index),
+      onReorder: (fromIndex: number, toIndex: number) => this._onTabReorder(fromIndex, toIndex),
+      onTabContextMenu: (index: number, position: { x: number; y: number }) => this._onTabContextMenu(index, position),
+      onMiddleClick: (index: number) => this._onTabMiddleClick(index),
     });
   }
 }
