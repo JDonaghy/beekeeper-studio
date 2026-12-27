@@ -61,10 +61,22 @@ export function posToOffset(text: string, pos: { line: number; col: number }): n
   return offset + pos.col;
 }
 
-/** The statement whose span contains `offset`, or the last one for an offset past the final statement's end (e.g. trailing whitespace after the closing `;`). `null` for an empty script. */
+/**
+ * The statement whose span contains `offset`, or the last one for an offset
+ * past the final statement's end (e.g. trailing whitespace after the
+ * closing `;`). `null` for an empty script.
+ *
+ * `offset <= s.end + 1`, not `offset <= s.end`: a cursor sitting right
+ * after a statement's own `;` (`offset === s.end + 1`) is also the next
+ * statement's own `start`, the usual spot a cursor lands right after
+ * typing `;`. Beekeeper (and most editors) still treat that as "inside the
+ * statement just finished", not the next one -- `statements` is checked in
+ * order, so the earlier statement's `+1` match wins over the next
+ * statement's own exact `start` match.
+ */
 export function statementAt(statements: SqlStatement[], offset: number): SqlStatement | null {
   if (!statements.length) return null;
-  return statements.find((s) => offset >= s.start && offset <= s.end) ?? statements[statements.length - 1];
+  return statements.find((s) => offset >= s.start && offset <= s.end + 1) ?? statements[statements.length - 1];
 }
 
 module.exports = { splitStatements, posToOffset, statementAt };

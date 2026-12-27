@@ -19,7 +19,14 @@
 //   spaces top-level `ToolbarStrip` items, not a `Group`'s own children
 //   (needs #3394);
 // - there's no autocomplete popup yet (needs #3837; autocomplete behaviour
-//   itself is a separate concern from this tab's own layout).
+//   itself is a separate concern from this tab's own layout);
+// - the Run chevron's `ToolbarEvent::MenuRequested` (wire.d.ts's own
+//   `_ToolbarEventMenuRequested`) carries only the `MenuButton`'s `id`, no
+//   position or rect -- confirmed at the wire level, not just missing JS
+//   bindings -- and `QuiApp.widgetState` has no bounds field for any
+//   widget kind either, so nothing in the library can tell `main.ts`'s own
+//   `_onRunMenu` where the chevron actually painted. Filed upstream rather
+//   than faked with a made-up screen position; see `_onRunMenu`'s own doc.
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
 // height when its own `size` is omitted, the same as the sibling it sits
@@ -151,7 +158,18 @@ function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
   );
 }
 
-/** One statement's results `Table`, styled like Beekeeper's own result grid (bordered, striped rows). */
+/**
+ * Beekeeper's own result-grid row pitch and cell padding
+ * (`assets/styles/app/vendor/tabulator.scss`'s `$row-height`/`$cell-
+ * padding`, the latter `$gutter-w` = `0.8rem` against a 16px root), carried
+ * over verbatim so a pixel-backend render matches; `rowHeight`/
+ * `cellPaddingX` have no effect on a terminal backend, where a row is
+ * always one cell (`TableOptions.rowHeight`'s own doc).
+ */
+const RESULT_ROW_HEIGHT_PX = 30;
+const RESULT_CELL_PADDING_X_PX = 13;
+
+/** One statement's results `Table`, styled like Beekeeper's own result grid (bordered, striped rows, row height, cell padding). */
 function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number) {
   const tableColumns = result.columns.length ? result.columns.map((title) => ({ title })) : [{ title: "(no columns)" }];
   return Table(tableColumns, toTableRows(result.rows), {
@@ -159,6 +177,8 @@ function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: n
     size: "EqualShare",
     bordered: true,
     striped: true,
+    rowHeight: RESULT_ROW_HEIGHT_PX,
+    cellPaddingX: RESULT_CELL_PADDING_X_PX,
   });
 }
 

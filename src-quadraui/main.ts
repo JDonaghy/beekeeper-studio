@@ -503,7 +503,7 @@ class BeekeeperQuadraui {
     this.status = "Save (not wired yet)";
   }
 
-  /** A query tab's toolbar: `${tabId}:save`/`${tabId}:run`/`${tabId}:format`, the `Group` children `ui/tabs.ts`'s own `renderQueryToolbar` built. */
+  /** A query tab's toolbar: `${tabId}:save`/`${tabId}:run`/`${tabId}:format` -- the Save/Run `Group`'s and the Format `Group`'s own action children, `ui/tabs.ts`'s own `renderQueryToolbar` built (the chevron between them is a separate `MenuButton`, not one of these three, and goes through `onRunMenu` instead). */
   private _onToolbarAction(tabId: string, actionId: string): Promise<void> | void {
     const index = this.tabs.findIndex((t) => t.id === tabId);
     if (index === -1) return;
@@ -519,6 +519,19 @@ class BeekeeperQuadraui {
    * `ui/tabs.ts`'s own doc on `renderQueryToolbar`. Each item's own id is
    * handled in `_onEditorKey`'s `ContextMenuItemActivated` branch once it's
    * picked.
+   *
+   * `ToolbarStrip.onMenu` (`ToolbarEvent::MenuRequested` on the wire) hands
+   * back only the `MenuButton`'s own id, no position or rect, and
+   * `QuiApp.widgetState` has no bounds lookup for any widget kind -- there
+   * is no real anchor this method can compute from the data the library
+   * gives it (see `ui/tabs.ts`'s own gap list; filed against
+   * JDonaghy/quadraui). A `"context_menu"` overlay's `anchor` argument is
+   * mandatory -- `showOverlay` raises `InvalidDescriptorError` for `null`
+   * -- so `{ x: 0, y: 0 }` is the only value this call can pass; it is a
+   * known-wrong placeholder (the dropdown paints at the surface's
+   * top-left, over the menu bar, not under the chevron), not a chosen
+   * position, and should be replaced with a real anchor once the library
+   * exposes one.
    */
   private _onRunMenu(tabId: string): void {
     this.app.actions.showOverlay(

@@ -133,8 +133,14 @@ test("the Run dropdown's Run selection runs the selected text verbatim", async (
     await connected(bq, h);
     const tab = bq.tabs[0];
     tab.doc.setText("select A");
-    // Select the whole line with Shift+End from the buffer's start.
-    tab.doc.handleKey({ KeyPressed: { key: "End", modifiers: { shift: true } } });
+    // Select the whole line with Shift+End from the buffer's start, through
+    // the real focus + key-press path (same as the "Run current" test
+    // above) -- a direct `doc.handleKey` call needs the wire's own
+    // `{ Named: "End" }` key shape, not a plain string, so goes through
+    // `h.press` instead of building that event by hand.
+    h.focus(`${tab.id}:editor`);
+    h.press("End", { shift: true });
+    h.refresh();
 
     h.clickText("\u25be");
     h.refresh();
@@ -142,7 +148,12 @@ test("the Run dropdown's Run selection runs the selected text verbatim", async (
     await bq.app.drain(5000);
     h.refresh();
 
-    h.assertText("select A");
+    // "select A" is also on screen in the editor pane itself, so check
+    // what the run actually sent, not a screen-wide text search (the same
+    // reasoning the "Run current" test above and the multi-statement test
+    // below already follow).
+    assert.equal(tab.results.length, 1);
+    assert.equal(tab.results[0].rows[0][0], "select A");
   } finally {
     h.close();
   }
