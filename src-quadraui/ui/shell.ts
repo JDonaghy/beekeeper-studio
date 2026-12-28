@@ -22,11 +22,11 @@ function shellConfig() {
     title: "Beekeeper (quadraui)",
     has_title_bar: true,
     has_status_bar: true,
-    // Wide enough for a table/view name plus its icon and " (view)" suffix
-    // (`ui/sidebar.ts`'s own row text) without wrapping -- the engine's
-    // own default is narrower than that.
-    default_sidebar_width: 32,
-    min_sidebar_width: 20,
+    // In line heights: about 320 px on the desktop, Beekeeper's own
+    // sidebar width, and 18 columns on a terminal -- room for a table name
+    // and its icon.
+    default_sidebar_width: 18,
+    min_sidebar_width: 12,
     // Matches `main.ts`'s own initial `screen: "connections"` -- there is
     // no table list yet to show, and `main.ts`'s `_sidebarView` only
     // queues a later visibility change (`QuiShellControl.setSidebarVisible`

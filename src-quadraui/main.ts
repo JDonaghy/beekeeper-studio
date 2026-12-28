@@ -58,8 +58,9 @@ if (process.argv.includes("--tui")) {
 }
 
 const { keyInfo, keyName, ShellApp, Text } = require("@quadraui/node/app");
+const { getCurrentCtx } = require("@quadraui/node");
 const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
-const { blankForm, DRIVERS, renderConnectionsScreen } = require("./ui/connections.ts");
+const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems, tabContextMenuItems } = require("./ui/tabs.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
@@ -125,6 +126,8 @@ class BeekeeperQuadraui {
   status = "Not connected";
   /** `ConnectionSpec["client"]` of the live session, for the status bar's own type segment -- `null` before a connection succeeds. */
   connectionType: string | null = null;
+  /** The open connection's display name (its saved name, else its path or driver), for the status bar; `null` when disconnected. */
+  connectionName: string | null = null;
 
   db: DbService;
   connectionStore: ConnectionStore;
@@ -136,6 +139,8 @@ class BeekeeperQuadraui {
   screen: "connections" | "workspace" = "connections";
   connections: ConnectionSummary[] = [];
   selectedConnectionIndex: number | null = null;
+  /** The connection screen's sidebar Filter text (`ui/connections.ts`). */
+  connectionFilter = "";
   /** Saved connections connected to successfully this session, most recent first -- `ui/connections.ts`'s own Recent list. Session-only: there's no persisted "used connections" store yet. */
   recentConnections: ConnectionSummary[] = [];
   form: ConnectionFormState = blankForm();
@@ -283,6 +288,16 @@ class BeekeeperQuadraui {
     Object.assign(this.form, patch);
   }
 
+  /** A Connection Type pick: switches the form for a driver `DbService` connects, refuses any other with a status note. */
+  private _onDriverChange(driver: string): void {
+    if (isSupportedDriver(driver)) {
+      this.form.driverIdx = DRIVERS.indexOf(driver);
+      return;
+    }
+    const label = ALL_DRIVER_TILES.find((d: { value: string }) => d.value === driver)?.label ?? driver;
+    this.status = `${label} isn't supported yet`;
+  }
+
   private _onSelectConnection(idx: number): Promise<void> | void {
     const summary = this.connections[idx];
     if (!summary) return;
@@ -354,7 +369,8 @@ class BeekeeperQuadraui {
         this._connectionSpec = spec;
         this.screen = "workspace";
         this.connectionType = spec.client;
-        this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
+        this.connectionName = this.form.name || this.form.path || spec.client;
+        this.status = `Connected: ${this.connectionName}`;
         this._pushToast(this.status, "Success");
         if (this.form.id !== null) {
           this._recordRecent({ id: this.form.id, name: this.form.name, driver: DRIVERS[this.form.driverIdx] });
@@ -456,6 +472,7 @@ class BeekeeperQuadraui {
       this.session = null;
       this._connectionSpec = null;
       this.connectionType = null;
+      this.connectionName = null;
       this.screen = "connections";
       this.status = "Disconnected";
       this.tables = [];
@@ -555,7 +572,15 @@ class BeekeeperQuadraui {
     if (!table) return;
     if (id === "sidebar-ctx:open") return this._openTableTab([target.index]);
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
+    if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
+  }
+
+  /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
+  private _openSelectTop(tableName: string): void {
+    this._newTab();
+    const quoted = `"${tableName.replace(/"/g, '""')}"`;
+    this.tabs[this.activeTabIndex].doc.setText(`SELECT * FROM ${quoted} LIMIT 100;`);
   }
 
   /**
@@ -854,7 +879,7 @@ class BeekeeperQuadraui {
 
   private _newTab(): void {
     this._tabSeq += 1;
-    const tab = createQueryTab(`tab:${this._tabSeq}`, `Query ${this._tabSeq}`);
+    const tab = createQueryTab(`tab:${this._tabSeq}`, `Query #${this._tabSeq}`);
     this.tabs.push(tab);
     this.activeTabIndex = this.tabs.length - 1;
   }
@@ -918,7 +943,7 @@ class BeekeeperQuadraui {
     if (!source) return;
     if (source.kind === "query") {
       this._tabSeq += 1;
-      const tab = createQueryTab(`tab:${this._tabSeq}`, `Query ${this._tabSeq}`, source.doc.getText());
+      const tab = createQueryTab(`tab:${this._tabSeq}`, `Query #${this._tabSeq}`, source.doc.getText());
       tab.savedText = "";
       this.tabs.splice(index + 1, 0, tab);
       this.activeTabIndex = index + 1;
@@ -1259,8 +1284,8 @@ class BeekeeperQuadraui {
     const visible = this.screen === "workspace" && this.sidebarVisible;
     this.app?.shell?.setSidebarVisible(visible);
     if (!visible) return Text("");
-    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No saved queries yet.");
-    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No query history yet.");
+    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No Saved Queries");
+    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No Query History");
     return renderSidebar({
       tables: this.tables,
       expandedTables: this.expandedTables,
@@ -1270,13 +1295,14 @@ class BeekeeperQuadraui {
       onToggleExpand: (path: number[]) => this._toggleTable(path),
       onActivateTable: (path: number[]) => this._openTableTab(path),
       onContextMenu: (index: number, position: { x: number; y: number }) => this._onSidebarContextMenu(index, position),
+      compact: getCurrentCtx()?.cellGrid() ?? true,
     });
   }
 
   /** `ShellOptions.statusBarView` -- blank on the connection screen (same reasoning as `_sidebarView`), else the connection/row-count/timing bar. */
   private _statusBarView() {
     if (this.screen !== "workspace") return Text("");
-    return renderStatusBar(this.status, this.tabs[this.activeTabIndex], this.connectionType);
+    return renderStatusBar(this.status, this.tabs[this.activeTabIndex], this.connectionType, this.connectionName);
   }
 
   private _view() {
@@ -1284,12 +1310,16 @@ class BeekeeperQuadraui {
       return renderConnectionsScreen({
         connections: this.connections,
         selectedIndex: this.selectedConnectionIndex,
+        filter: this.connectionFilter,
+        compact: getCurrentCtx()?.cellGrid() ?? true,
+        onFilterChange: (value: string) => (this.connectionFilter = value),
         recent: this.recentConnections,
         form: this.form,
         status: this.status,
         onSelect: (idx: number) => this._onSelectConnection(idx),
         onSelectRecent: (idx: number) => this._onSelectRecent(idx),
         onFieldChange: (patch: Partial<ConnectionFormState>) => this._onFieldChange(patch),
+        onDriverChange: (driver: string) => this._onDriverChange(driver),
         onBrowse: () => this._onBrowse(),
         onNew: () => this._onNewConnection(),
         onSave: () => this._onSaveConnection(),

@@ -1,8 +1,7 @@
 // Shared constants for every parity-shots script: where things live, and
 // which screens this tool knows how to reach. A screen's `quadraui`/
-// `electron` flag is `false` when that app genuinely can't show it yet
-// (quadraui has no quick search or right-click menu as of this shell's
-// M1) -- the orchestrator skips capturing that side instead of faking a
+// `electron` flag is `false` when that app genuinely can't show it yet --
+// the orchestrator skips capturing that side instead of faking a
 // placeholder image for a feature that does not exist.
 
 import path from "node:path";
@@ -31,7 +30,7 @@ export const SCREENS: ScreenDef[] = [
   {
     id: "connections",
     title: "Connection screen",
-    setup: "App just launched, one saved connection (the fixture) in the list, nothing selected.",
+    setup: "One saved connection (the fixture, SQLite) in the list, selected, its form showing.",
     quadraui: true,
     electron: true,
   },
@@ -53,14 +52,14 @@ export const SCREENS: ScreenDef[] = [
     id: "quick-search",
     title: "Quick search open",
     setup: "The quick-search/command palette overlay opened over the workspace.",
-    quadraui: false, // not built yet -- M1's shell has no quick search (see src-quadraui/main.ts)
+    quadraui: true,
     electron: true,
   },
   {
     id: "context-menu",
     title: "Right-click menu on a table",
     setup: "A right-click on the `customers` row in the sidebar, with its context menu open.",
-    quadraui: false, // not built yet -- M1's sidebar (ui/sidebar.ts) wires no context menu
+    quadraui: true,
     electron: true,
   },
 ];

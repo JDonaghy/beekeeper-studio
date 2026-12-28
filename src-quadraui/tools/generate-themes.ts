@@ -283,7 +283,10 @@ const THEME_FIELD_SOURCES: Record<string, string> = {
   git_modified: "--warning-text",
   header_bg: "--bg-subtle",
   header_fg: "--text-contrast",
-  hover_bg: "--panel-bg-hover",
+  // quadraui fills a context menu's and a tooltip's body with `hover_bg`,
+  // so it takes Beekeeper's opaque menu colour; `--panel-bg-hover` is
+  // translucent and let the rows under a menu show through it.
+  hover_bg: "--menu-bg",
   hover_border: "--border-hover",
   hover_fg: "--btn-fg-hover",
   inactive_fg: "--text-muted",

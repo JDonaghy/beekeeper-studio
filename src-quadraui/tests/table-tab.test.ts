@@ -7,6 +7,7 @@
 // tabs this builds on; this file covers the table tab issue's own
 // acceptance criteria.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -108,7 +109,7 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 
@@ -180,7 +181,7 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     // opening a second one, and fetches nothing new.
     const callsBeforeReopen = calls.length;
     const activeBeforeReopen = bq.activeTabIndex;
-    h.clickText("Query 1");
+    h.clickText("Query #1");
     h.refresh();
     assert.notEqual(bq.activeTabIndex, activeBeforeReopen);
     h.find({ id: "sidebar:tree" }).row("big").activate();
@@ -232,7 +233,7 @@ test("a late reply to a superseded table-page request is dropped instead of over
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await (bq as unknown as { app: { drain: (ms: number) => Promise<boolean> } }).app.drain(5000);
     h.refresh();
 
@@ -280,7 +281,7 @@ test("the filter bar narrows the rows through selectTop, in both builder and raw
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 
@@ -344,7 +345,7 @@ test("the paging footer pages forwards and backwards, and refresh re-requests th
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     // The "Connected" toast (`main.ts`'s own `_pushToast`) paints bottom-

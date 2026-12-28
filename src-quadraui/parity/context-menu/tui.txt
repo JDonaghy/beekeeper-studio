@@ -1,0 +1,40 @@
+ File  Query  View                                                                                  
+                                                                                                    
+ D │ TABLES            Query #1×                                                                  + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES┌──────────────────┐                                                                    
+   │▾ TBL cu│ View Data        │* from customers                                                    
+   │    PK i│──────────────────│                                                                    
+   │     nam│ Copy Name        │                                                                    
+   │     ema│──────────────────│                                                                    
+   │     cre│ SQL: Select Top  │                                                                    
+   │▸ TBL or│──────────────────│                                                                    
+   │▸ VW rec│ Refresh          │                                                                    
+   │        └──────────────────┘                                                                    
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 

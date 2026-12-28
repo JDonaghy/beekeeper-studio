@@ -5,6 +5,7 @@
 // tests/workspace.test.ts/tests/shell.test.ts cover the plain single-
 // statement Run path this builds on.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -42,7 +43,7 @@ function fakeDb() {
 
 async function connected(bq: InstanceType<typeof BeekeeperQuadraui>, h: ReturnType<typeof harness>) {
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
 }

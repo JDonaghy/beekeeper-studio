@@ -8,6 +8,7 @@
 // local-connection-store.test.ts covers the real GPL-backed store on its
 // own; this file drives the shell against a fake one.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -68,7 +69,7 @@ test("save, edit and remove a connection through the form", async () => {
 
     bq.form.name = "Fixture DB";
     bq.form.path = "/tmp/fixture.sqlite";
-    h.clickText("Save");
+    clickButton(h, "conn:save");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.equal(bq.connections.length, 1);
@@ -79,7 +80,7 @@ test("save, edit and remove a connection through the form", async () => {
     // Editing: same id, same row count, new name.
     const savedId = bq.form.id;
     bq.form.name = "Renamed DB";
-    h.clickText("Save");
+    clickButton(h, "conn:save");
     await bq.app.drain(5000);
     h.refresh();
     assert.equal(bq.connections.length, 1, "editing doesn't add a second row");
@@ -87,7 +88,7 @@ test("save, edit and remove a connection through the form", async () => {
     assert.equal(bq.connections[0].name, "Renamed DB");
 
     // New clears the form back to blank.
-    h.clickText("New");
+    clickButton(h, "conn:new");
     h.refresh();
     assert.equal(bq.form.id, null);
     assert.equal(bq.form.name, "");
@@ -99,7 +100,7 @@ test("save, edit and remove a connection through the form", async () => {
     assert.equal(bq.form.id, savedId);
     assert.equal(bq.form.path, "/tmp/fixture.sqlite");
 
-    h.clickText("Remove");
+    clickButton(h, "conn:remove");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.deepEqual(bq.connections, []);
@@ -124,7 +125,7 @@ test("connecting from a saved connection reaches the workspace", async () => {
     h.refresh();
     assert.equal(bq.form.path, "mem", "selecting the row loaded its saved path");
 
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.equal(bq.screen, "workspace");
@@ -140,7 +141,7 @@ test("a failed connection test shows the driver's error and stays on the connect
   const h = harness(bq.app);
   try {
     bq.form.path = "missing";
-    h.clickText("Test");
+    clickButton(h, "conn:test");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     h.assertText("Test failed: no such file");
@@ -161,7 +162,7 @@ test("Browse fills the path field from the file-open dialog", async () => {
   const h = harness(bq.app);
   try {
     assert.equal(bq.form.path, "");
-    h.clickText("Browse...");
+    clickButton(h, "conn:browse");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.equal(bq.form.path, "/chosen/fixture.sqlite");
@@ -170,43 +171,46 @@ test("Browse fills the path field from the file-open dialog", async () => {
   }
 });
 
-test("choosing a driver tile switches the form", async () => {
+test("choosing a connection type switches the form", async () => {
   const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
   await bq.ready;
   const h = harness(bq.app);
   try {
-    // The blank form starts on sqlite -- its own field (Path) is showing,
-    // postgresql's (Host) isn't.
-    h.assertText("Path");
+    // The blank form starts on sqlite: its Database File field shows,
+    // postgresql's Host doesn't.
+    h.assertText("Database File");
     h.assertNotText("Host");
 
-    h.clickText("Postgres");
-    assert.equal(await bq.app.drain(5000), true);
+    // The Connection Type dropdown lists Beekeeper's order: Postgres sits
+    // right above SQLite.
+    h.focus("conn:driver");
+    h.press("Up");
+    await bq.app.drain(5000);
     h.refresh();
     assert.equal(bq.form.driverIdx, DRIVERS.indexOf("postgresql"));
     h.assertText("Host");
-    h.assertNotText("Path");
+    h.assertNotText("Database File");
   } finally {
     h.close();
   }
 });
 
-test("a greyed-out driver can't be chosen", async () => {
+test("an unsupported connection type can't be chosen", async () => {
   const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
   await bq.ready;
   const h = harness(bq.app);
   try {
     assert.equal(bq.form.driverIdx, 0);
-    h.assertText("Path");
 
-    // MySQL isn't in `DRIVERS` (`DbService` only connects sqlite and
-    // postgresql yet), so its tile is dimmed and a click on it is a no-op
-    // -- `onSelect` returns nothing, so there's no promise for `drain` to
-    // wait on here.
-    h.clickText("MySQL");
+    // LibSQL, right below SQLite in the dropdown, isn't in `DRIVERS`
+    // (`DbService` only connects sqlite and postgresql yet): picking it
+    // leaves the form on sqlite and says why.
+    h.focus("conn:driver");
+    h.press("Down");
+    await bq.app.drain(5000);
     h.refresh();
-    assert.equal(bq.form.driverIdx, 0, "the click didn't switch drivers");
-    h.assertText("Path");
+    assert.equal(bq.form.driverIdx, 0, "the pick didn't switch drivers");
+    h.assertText("Database File", "LibSQL isn't supported yet");
   } finally {
     h.close();
   }
@@ -218,11 +222,11 @@ test("the first-run empty state shows before any connection is saved", async () 
   const h = harness(bq.app);
   try {
     assert.deepEqual(bq.connections, []);
-    h.assertText("Welcome to Beekeeper Studio", "No connections yet");
+    h.assertText("SAVED  0", "No saved connections");
 
     // The empty state replaces the saved list, not the form -- a first
     // run still has to be able to build and save a connection.
-    h.assertText("Path", "Save", "Connect");
+    h.assertText("New Connection", "Database File", "Save", "Connect");
   } finally {
     h.close();
   }
@@ -239,7 +243,7 @@ test("a successful connect adds the saved connection to the Recent list", async 
 
     h.clickText("Memdb");
     assert.equal(await bq.app.drain(5000), true);
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     assert.equal(await bq.app.drain(5000), true);
     h.refresh();
     assert.equal(bq.screen, "workspace");
@@ -253,12 +257,16 @@ test("a successful connect adds the saved connection to the Recent list", async 
         renderConnectionsScreen({
           connections: bq.connections,
           selectedIndex: null,
+          filter: "",
+          onFilterChange: () => {},
+          compact: true,
           recent: bq.recentConnections,
           form: blankForm(),
           status: "",
           onSelect: () => {},
           onSelectRecent: () => {},
           onFieldChange: () => {},
+          onDriverChange: () => {},
           onBrowse: () => {},
           onNew: () => {},
           onSave: () => {},

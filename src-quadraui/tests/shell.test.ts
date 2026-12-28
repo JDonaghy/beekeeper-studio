@@ -7,6 +7,7 @@
 // the connection screen itself (saved connections, the per-driver form,
 // Test).
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -48,7 +49,7 @@ test("connect to a SQLite file, run a query, see the rows", async () => {
     // harness (unlike a top-level `TextField`/`Button`) -- set the field
     // directly, the way every other test here sets `bq.form.*`.
     bq.form.path = dbPath;
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     assert.equal(await bq.app.drain(10000), true);
     h.refresh();
     h.assertText("Connected:");
@@ -93,13 +94,13 @@ test("the UI works against any DbService, including its errors", async () => {
   const h = harness(bq.app);
   try {
     bq.form.path = "missing";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText("Connect failed: no such file");
 
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     bq.tabs[0].doc.setText("select n");
     h.clickText("Run");

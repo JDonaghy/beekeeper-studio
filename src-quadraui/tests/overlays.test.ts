@@ -6,6 +6,7 @@
 // sidebar tree, query tabs and table tab this file's fixtures reuse;
 // this file covers only the overlays main.ts adds on top of them.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -74,7 +75,7 @@ function toastText(title: string): string {
 
 async function connectAndClearToast(bq: InstanceType<typeof BeekeeperQuadraui>, h: ReturnType<typeof harness>) {
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
   h.assertText(toastText("Connected: mem"));
@@ -93,7 +94,7 @@ test("Quick Search (Ctrl+P) filters the table/view list and opens the confirmed 
 
     h.press("p", { ctrl: true });
     h.refresh();
-    h.assertText("Go to Table", "fruit", "veggies");
+    h.assertText("Quick Search", "fruit", "veggies");
 
     h.type("veg");
     h.refresh();
@@ -127,12 +128,12 @@ test("Quick Search closes on Escape without opening anything", async () => {
 
     h.press("p", { ctrl: true });
     h.refresh();
-    h.assertText("Go to Table");
+    h.assertText("Quick Search");
 
     h.press("Escape");
     h.refresh();
     assert.equal(bq.quickSearchOpen, false);
-    h.assertNotText("Go to Table");
+    h.assertNotText("Quick Search");
     assert.equal(bq.tabs.length, tabCountBefore);
   } finally {
     h.close();
@@ -145,7 +146,7 @@ test("a successful connect shows a 'Connected' toast that auto-dismisses after i
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText(toastText("Connected: mem"));
@@ -153,9 +154,9 @@ test("a successful connect shows a 'Connected' toast that auto-dismisses after i
     h.tick(24);
     h.refresh();
     h.assertNotText(toastText("Connected: mem"));
-    // The plain status bar still says the same thing -- only the toast
-    // popup itself is gone.
-    h.assertText("Connected: mem");
+    // The status bar still names the connection -- only the toast popup
+    // itself is gone.
+    assert.match(h.find({ id: "statusbar" }).text, / mem /);
   } finally {
     h.close();
   }
@@ -168,7 +169,7 @@ test("saving a connection shows a 'Saved' toast", async () => {
   try {
     bq.form.name = "My Connection";
     bq.form.path = "mem";
-    h.clickText("Save");
+    clickButton(h, "conn:save");
     await bq.app.drain(5000);
     h.refresh();
     h.assertText(toastText("Saved My Connection"));
@@ -312,7 +313,7 @@ test("disconnecting and connecting to a different database leaves no stale sideb
   const h = harness(bq.app);
   try {
     bq.form.path = "mem1";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
     h.tick(24);
@@ -356,7 +357,7 @@ test("disconnecting and connecting to a different database leaves no stale sideb
     // Connect to a different database and confirm nothing from the first
     // one leaked through.
     bq.form.path = "mem2";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 
@@ -383,7 +384,7 @@ test("disconnecting and connecting to a different database leaves no stale sideb
   }
 });
 
-test("a right-click on a sidebar table opens Open/Copy Name/Refresh, each doing what it says", async () => {
+test("a right-click on a sidebar table opens View Data/Copy Name/SQL: Select Top/Refresh, each doing what it says", async () => {
   const columnsCalls: string[] = [];
   const bq = new BeekeeperQuadraui(100, 45, fakeDb(columnsCalls), fakeConnectionStore());
   await bq.ready;
@@ -393,7 +394,7 @@ test("a right-click on a sidebar table opens Open/Copy Name/Refresh, each doing 
 
     h.rightClickText("fruit");
     h.refresh();
-    h.assertText("Open", "Copy Name", "Refresh");
+    h.assertText("View Data", "Copy Name", "SQL: Select Top", "Refresh");
 
     h.clickText("Copy Name");
     // The clipboard write is deferred past this dispatch (see `main.ts`'s
@@ -412,7 +413,16 @@ test("a right-click on a sidebar table opens Open/Copy Name/Refresh, each doing 
 
     h.rightClickText("fruit");
     h.refresh();
-    h.clickText("Open");
+    h.clickText("SQL: Select Top");
+    await bq.app.drain(5000);
+    h.refresh();
+    const selectTab = bq.tabs[bq.activeTabIndex];
+    assert.equal(selectTab.kind, "query");
+    assert.equal((selectTab as { doc: { getText(): string } }).doc.getText(), 'SELECT * FROM "fruit" LIMIT 100;');
+
+    h.rightClickText("fruit");
+    h.refresh();
+    h.clickText("View Data");
     await bq.app.drain(5000);
     h.refresh();
 

@@ -18,6 +18,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
+const { clickButton } = require("./support/click-button.ts");
 const { BeekeeperQuadraui } = require("../main.ts");
 
 function fakeConnectionStore() {
@@ -56,7 +57,7 @@ function fakeDb() {
 
 async function connect(bq: InstanceType<typeof BeekeeperQuadraui>, h: ReturnType<typeof harness>) {
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
   // Clears the connected toast before any later hit-testing -- it paints
@@ -74,7 +75,7 @@ test("each tab carries its own kind's icon (query, table, view), closable and no
 
     h.find({ id: "sidebar:tree" }).row("fruit").activate();
     await bq.app.drain(5000);
-    h.find({ id: "sidebar:tree" }).row("fruit_view (view)").activate();
+    h.find({ id: "sidebar:tree" }).row("fruit_view").activate();
     await bq.app.drain(5000);
     h.refresh();
 
@@ -147,20 +148,20 @@ test("closing a tab to the left of a non-last active tab keeps the same tab acti
     h.clickText("+");
     h.clickText("+");
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3", "Query 4"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1", "Query #2", "Query #3", "Query #4"]);
 
-    // Activate "Query 3" (index 2), then close "Query 1" (index 0), to its
-    // left. "Query 3" should stay active at its new index, 1 -- not get
-    // bumped onto whatever now sits at index 2 ("Query 4").
+    // Activate "Query #3" (index 2), then close "Query #1" (index 0), to its
+    // left. "Query #3" should stay active at its new index, 1 -- not get
+    // bumped onto whatever now sits at index 2 ("Query #4").
     h.find({ id: "tabs" }).tabs[2].click();
     h.refresh();
     assert.equal(bq.activeTabIndex, 2);
 
     h.find({ id: "tabs" }).tabs[0].close();
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 2", "Query 3", "Query 4"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #2", "Query #3", "Query #4"]);
     assert.equal(bq.activeTabIndex, 1);
-    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query 3");
+    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query #3");
   } finally {
     h.close();
   }
@@ -176,23 +177,23 @@ test("Close Tabs to Right re-activates index only when the active tab was one of
     h.clickText("+");
     h.clickText("+");
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3", "Query 4"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1", "Query #2", "Query #3", "Query #4"]);
 
-    // Activate "Query 2" (index 1), then Close Tabs to Right of "Query 3"
-    // (index 2): the active tab ("Query 2") is to the left of index and
+    // Activate "Query #2" (index 1), then Close Tabs to Right of "Query #3"
+    // (index 2): the active tab ("Query #2") is to the left of index and
     // wasn't closed, so it should still be active afterwards.
     h.find({ id: "tabs" }).tabs[1].click();
     h.refresh();
     assert.equal(bq.activeTabIndex, 1);
 
-    h.rightClickText("Query 3");
+    h.rightClickText("Query #3");
     h.refresh();
     h.clickText("Close Tabs to Right");
     await bq.app.drain(5000);
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1", "Query #2", "Query #3"]);
     assert.equal(bq.activeTabIndex, 1);
-    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query 2");
+    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query #2");
   } finally {
     h.close();
   }
@@ -212,11 +213,11 @@ test("middle-click closes a tab, and Ctrl+T opens a fresh query tab", async () =
     assert.equal(bq.activeTabIndex, 1);
     assert.equal(bq.tabs[1].doc.getText(), "");
 
-    const at = h.locateAll("Query 1")[0];
+    const at = h.locateAll("Query #1")[0];
     h.middleClickAt(at[0], at[1]);
     h.refresh();
     assert.equal(bq.tabs.length, 1);
-    assert.equal(bq.tabs[0].title, "Query 2");
+    assert.equal(bq.tabs[0].title, "Query #2");
   } finally {
     h.close();
   }
@@ -231,20 +232,20 @@ test("a right-click on a tab opens Close/Close Others/Close All/Close Tabs to Ri
     h.clickText("+");
     h.clickText("+");
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1", "Query #2", "Query #3"]);
 
-    // Close Tabs to Right of "Query 1" drops "Query 2"/"Query 3".
-    h.rightClickText("Query 1");
+    // Close Tabs to Right of "Query #1" drops "Query #2"/"Query #3".
+    h.rightClickText("Query #1");
     h.refresh();
     h.assertText("Close", "Close Others", "Close All", "Close Tabs to Right", "Duplicate");
     h.clickText("Close Tabs to Right");
     await bq.app.drain(5000);
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1"]);
 
     // `_tabSeq` keeps counting up across closes (real Beekeeper's own
-    // "Query #N" numbering does too), so this tab is "Query 4", not
-    // "Query 2" -- its title is read back rather than assumed.
+    // "Query #N" numbering does too), so this tab is "Query #4", not
+    // "Query #2" -- its title is read back rather than assumed.
     h.clickText("+");
     h.refresh();
     bq.tabs[1].doc.setText("select 2");
@@ -262,16 +263,16 @@ test("a right-click on a tab opens Close/Close Others/Close All/Close Tabs to Ri
     assert.equal(bq.tabs[2].doc.getText(), "select 2");
     assert.equal(bq.activeTabIndex, 2);
 
-    // Close Others on "Query 1" drops both "Query 2" and its own duplicate.
-    h.rightClickText("Query 1");
+    // Close Others on "Query #1" drops both "Query #2" and its own duplicate.
+    h.rightClickText("Query #1");
     h.refresh();
     h.clickText("Close Others");
     await bq.app.drain(5000);
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1"]);
 
     // Close on the one remaining tab, via the menu rather than the ×.
-    h.rightClickText("Query 1");
+    h.rightClickText("Query #1");
     h.refresh();
     h.clickText("Close");
     await bq.app.drain(5000);
@@ -302,20 +303,20 @@ test("dragging a tab reorders the strip, and the dragged tab ends up active", as
     h.clickText("+");
     h.clickText("+");
     h.refresh();
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 1", "Query 2", "Query 3"]);
-    assert.equal(bq.activeTabIndex, 2); // "Query 3", the last one opened
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1", "Query #2", "Query #3"]);
+    assert.equal(bq.activeTabIndex, 2); // "Query #3", the last one opened
 
-    // Picking "Query 1" up to drag it is also a press on it, so it
+    // Picking "Query #1" up to drag it is also a press on it, so it
     // becomes the active tab before the drag resolves into a reorder --
     // same as a plain click would (`_onTabReorder`'s own doc).
-    const from = h.locateAll("Query 1")[0];
-    const to = h.locateAll("Query 3")[0];
+    const from = h.locateAll("Query #1")[0];
+    const to = h.locateAll("Query #3")[0];
     h.dragAt(from, to);
     h.refresh();
 
-    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query 2", "Query 3", "Query 1"]);
+    assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #2", "Query #3", "Query #1"]);
     assert.equal(bq.activeTabIndex, 2);
-    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query 1");
+    assert.equal(bq.tabs[bq.activeTabIndex].title, "Query #1");
   } finally {
     h.close();
   }

@@ -32,7 +32,7 @@
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
-const { Column, Text, TextField, Tree } = require("@quadraui/node/app");
+const { Column, Text, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
 
 export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
@@ -43,8 +43,12 @@ const HEADER_PATH_BASE = 60_000;
 
 /** The sidebar table row's own context menu -- fixed ids (never per-row; see this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/`_onSidebarContextPick`. */
 const SIDEBAR_TABLE_CONTEXT_MENU_ITEMS = [
-  { id: "sidebar-ctx:open", label: cell("Open") },
+  { id: "sidebar-ctx:open", label: cell("View Data") },
+  { id: null, label: cell("") },
   { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
+  { id: null, label: cell("") },
+  { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
+  { id: null, label: cell("") },
   { id: "sidebar-ctx:refresh", label: cell("Refresh") },
 ];
 
@@ -57,7 +61,13 @@ interface SidebarOptions {
   onToggleExpand: (path: number[]) => Promise<void> | void;
   onActivateTable: (path: number[]) => Promise<void> | void;
   onContextMenu: (index: number, position: { x: number; y: number }) => void;
+  /** A terminal (cell grid): every height is a whole row. */
+  compact: boolean;
 }
+
+/** A column's data type, painted right-aligned and muted after its name, as Beekeeper's entity list does. */
+const COLUMN_TYPE_FG = { r: 128, g: 128, b: 128, a: 255 };
+const TRANSPARENT = { r: 0, g: 0, b: 0, a: 0 };
 
 interface TableEntry {
   table: TableInfo;
@@ -105,7 +115,7 @@ function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTab
       const expanded = expandedTables.has(index);
       rows.push({
         path: [index],
-        text: cell(table.kind === "view" ? `${table.name} (view)` : table.name),
+        text: cell(table.name),
         icon: SCHEMA_OBJECT_ICONS[table.kind],
         indent,
         is_expanded: expanded,
@@ -117,9 +127,15 @@ function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTab
         return;
       }
       columns.forEach((column, j) => {
-        const label = `${column.name} (${column.dataType})${column.primaryKey ? " PK" : ""}`;
         const icon = column.primaryKey ? SCHEMA_OBJECT_ICONS["column-primary-key"] : SCHEMA_OBJECT_ICONS.column;
-        rows.push({ path: [index, j], text: cell(label), icon, indent: indent + 1, is_expanded: null });
+        rows.push({
+          path: [index, j],
+          text: cell(column.name),
+          icon,
+          indent: indent + 1,
+          is_expanded: null,
+          badge: { text: column.dataType.toLowerCase(), fg: COLUMN_TYPE_FG, bg: TRANSPARENT },
+        });
       });
     });
   });
@@ -132,14 +148,18 @@ function isHeaderPath(path: number[]): boolean {
 }
 
 function renderSidebar(options: SidebarOptions) {
+  // The filter is one field tall and the tree takes the rest: unsized,
+  // the pair would split the height in half.
   const filter = TextField(options.filterQuery, {
     id: "sidebar:filter",
+    size: options.compact ? 16 : 30,
     placeholder: "Filter",
     clearable: true,
     onChange: (value: string) => options.onFilterChange(value),
   });
   const tree = Tree(treeRows(options.tables, options.expandedTables, options.columnsByTable, options.filterQuery), {
     id: "sidebar:tree",
+    size: "1fr",
     // Returned for the same reason `onActivate` below returns its own
     // call: `_toggleTable`'s lazy `listColumns` fetch resolves after this
     // handler itself returns, and only a returned promise reaches
@@ -160,7 +180,12 @@ function renderSidebar(options: SidebarOptions) {
       if (!isHeaderPath(path) && path.length === 1) options.onContextMenu(path[0], position);
     },
   });
-  return Column([filter, tree]);
+  const shown = visibleEntries(options.tables, options.filterQuery).length;
+  const header = TextDisplay([{ spans: [{ text: "ENTITIES", bold: true }, { text: `  ${shown}` }] }], {
+    id: "sidebar:entities",
+    size: options.compact ? 16 : 26,
+  });
+  return Column([filter, header, tree], { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
 }
 
 /** The Saved Queries/Run History panels until those features exist -- an honest "nothing here yet" rather than a fake list. */

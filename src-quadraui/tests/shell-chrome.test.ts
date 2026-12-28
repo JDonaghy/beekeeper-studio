@@ -5,6 +5,7 @@
 // already covers the sidebar tree/columns themselves; this file covers
 // the frame around it.
 
+const { clickButton } = require("./support/click-button.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { harness } = require("@quadraui/node/testing");
@@ -60,7 +61,7 @@ async function connected(width = 100, height = 45) {
   await bq.ready;
   const h = harness(bq.app);
   bq.form.path = "mem";
-  h.clickText("Connect");
+  clickButton(h, "conn:connect");
   await bq.app.drain(5000);
   h.refresh();
   return { bq, h };
@@ -75,14 +76,14 @@ test("switching panels from the activity bar shows each panel's own sidebar body
     clickActivityIcon(h, "Q");
     h.refresh();
     assert.equal(bq.activePanel, PANEL_QUERIES);
-    h.assertText("No saved queries yet.");
+    h.assertText("No Saved Queries");
     h.assertNotText("fruit");
 
     clickActivityIcon(h, "H");
     h.refresh();
     assert.equal(bq.activePanel, PANEL_HISTORY);
-    h.assertText("No query history yet.");
-    h.assertNotText("No saved queries yet.");
+    h.assertText("No Query History");
+    h.assertNotText("No Saved Queries");
 
     clickActivityIcon(h, "D");
     h.refresh();
@@ -111,13 +112,13 @@ test("the filter box narrows the table list", async () => {
   }
 });
 
-test("the status bar shows the connection's name and type", async () => {
+test("the status bar shows the connection's name and driver", async () => {
   const { bq, h } = await connected();
   try {
     assert.equal(bq.connectionType, "sqlite");
     const status = h.find({ id: "statusbar" });
-    assert.match(status.text, /Connected:/);
-    assert.match(status.text, /SQLITE/);
+    assert.match(status.text, new RegExp(bq.connectionName as string));
+    assert.match(status.text, /sqlite/);
   } finally {
     h.close();
   }
@@ -148,7 +149,7 @@ test("tables from more than one schema are grouped under a schema header; a sing
   const h = harness(bq.app);
   try {
     bq.form.path = "mem";
-    h.clickText("Connect");
+    clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
 
@@ -169,14 +170,20 @@ test("hiding and showing the sidebar from the View menu", async () => {
 
     h.clickText("View");
     h.refresh();
-    h.clickText("Toggle Sidebar");
+    // "Toggle", not the whole label: the label's centre lands on the
+    // sidebar divider, which takes the click from the open menu
+    // (JDonaghy/quadraui#3921).
+    h.clickText("Toggle");
     h.refresh();
     assert.equal(bq.sidebarVisible, false);
     h.assertNotText("Filter");
 
     h.clickText("View");
     h.refresh();
-    h.clickText("Toggle Sidebar");
+    // "Toggle", not the whole label: the label's centre lands on the
+    // sidebar divider, which takes the click from the open menu
+    // (JDonaghy/quadraui#3921).
+    h.clickText("Toggle");
     h.refresh();
     assert.equal(bq.sidebarVisible, true);
     h.assertText("Filter");
