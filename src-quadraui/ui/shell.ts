@@ -42,7 +42,7 @@ function shellConfig() {
     panels: [
       { id: PANEL_TABLES, icon: ACTIVITY_BAR_ICONS.tables, tooltip: "Database", title: "TABLES" },
       { id: PANEL_QUERIES, icon: ACTIVITY_BAR_ICONS.queries, tooltip: "Saved Queries", title: "SAVED QUERIES" },
-      { id: PANEL_HISTORY, icon: ACTIVITY_BAR_ICONS.history, tooltip: "Run History", title: "RUN HISTORY" },
+      { id: PANEL_HISTORY, icon: ACTIVITY_BAR_ICONS.history, tooltip: "Run History", title: "HISTORY" },
     ],
     bottom_items: [{ id: BOTTOM_SETTINGS, icon: ACTIVITY_BAR_ICONS.settings, tooltip: "Settings", title: "SETTINGS" }],
   };

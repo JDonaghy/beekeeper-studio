@@ -63,6 +63,14 @@ async function toWorkspace(bq: Shell, h: Harness): Promise<void> {
   await settle(bq, h);
 }
 
+/** Clicks the activity-bar icon whose text fallback (on a terminal) is `fallback`: the bar is the first two columns. */
+function clickActivityIcon(h: Harness, fallback: string): void {
+  const at = h.locateAll(fallback).find(([x]: [number, number]) => x <= 2);
+  if (!at) throw new Error(`No activity-bar icon shows ${JSON.stringify(fallback)}`);
+  h.clickAt(at[0], at[1]);
+  h.refresh();
+}
+
 /** Drives a freshly constructed (and `ready`) shell from launch to `screen`. */
 export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Promise<void> {
   h.refresh();
@@ -98,6 +106,18 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     const tab = bq.tabs[bq.activeTabIndex] as { structure?: unknown; error?: unknown };
     for (let i = 0; i < 100 && !tab.structure && !tab.error; i++) await new Promise((r) => setTimeout(r, 50));
     h.refresh();
+    return;
+  }
+  if (screen === "saved-queries" || screen === "history") {
+    h.press("s", { ctrl: true });
+    h.refresh();
+    h.type("Customer list");
+    h.press("Enter");
+    await settle(bq, h);
+    // Lets the "Query Saved" toast time out, as on connect.
+    h.tick(24);
+    clickActivityIcon(h, screen === "saved-queries" ? "Q" : "H");
+    await settle(bq, h);
     return;
   }
   throw new Error(`No scene for screen "${screen}"`);

@@ -38,6 +38,8 @@ export interface QueryTab {
    * as opening a tab sets it to whatever text it opened with.
    */
   savedText: string;
+  /** The saved query (`services/query-store.ts`) this tab edits, or `null` for a query that hasn't been saved. Save writes back to it without asking for a name. */
+  savedQueryId: number | null;
 }
 
 /**

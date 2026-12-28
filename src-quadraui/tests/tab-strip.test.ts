@@ -108,6 +108,10 @@ test("the unsaved marker appears once a query tab's text changes, and clears onc
 
     h.clickText("Save");
     h.refresh();
+    h.type("Saved");
+    h.press("Enter");
+    await bq.app.drain(5000);
+    h.refresh();
     assert.ok(!h.find({ id: "tabs" }).tabs[0].descriptor.is_dirty);
   } finally {
     h.close();

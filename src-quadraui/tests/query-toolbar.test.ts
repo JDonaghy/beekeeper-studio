@@ -79,15 +79,22 @@ test("Format reformats the buffer with sql-formatter", async () => {
   }
 });
 
-test("Save reports it isn't wired up yet", async () => {
+test("Save asks for the query's name, then saves it under that name", async () => {
   const bq = new BeekeeperQuadraui(100, 45, fakeDb(), fakeConnectionStore());
   await bq.ready;
   const h = harness(bq.app);
   try {
     await connected(bq, h);
+    bq.tabs[0].doc.setText("select 1");
     h.clickText("Save");
     h.refresh();
-    h.assertText("Save (not wired yet)");
+    h.assertText("Saved Query Name");
+    h.type("One");
+    h.clickText("Save", 1);
+    await bq.app.drain(5000);
+    h.refresh();
+    assert.equal(bq.tabs[0].title, "One");
+    assert.deepEqual((await bq.queryStore.listSaved()).map((q: { title: string }) => q.title), ["One"]);
   } finally {
     h.close();
   }
