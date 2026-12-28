@@ -11,10 +11,12 @@
 // through the screens with the same kinds of locators upstream's
 // `apps/studio/e2e` page components use (test ids, roles, visible text).
 //
-// The window is dark: `GTK_THEME=Adwaita:dark` makes Electron report a dark
-// system theme, and the page's `prefers-color-scheme` is emulated as dark.
-// `XDG_CONFIG_HOME` is deliberately left alone: pointing it at the temp
-// directory makes GTK ignore `GTK_THEME` and the app comes up light.
+// The window is dark. `--force-dark-mode` makes Electron's `nativeTheme`
+// report dark, which Beekeeper's "system" theme follows; `GTK_THEME` alone
+// doesn't always take. The page's `prefers-color-scheme` is emulated as
+// dark too, and set again before every shot because connecting reloads
+// the page. `XDG_CONFIG_HOME` is left alone: pointing it at the temp
+// directory makes GTK ignore `GTK_THEME`.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -69,7 +71,7 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
   let browser: any = null;
   try {
     log(`Starting the Electron app on ${xvfb.display}...`);
-    child = spawn(ELECTRON_BIN, [MAIN_JS, "--disable-gpu", `--remote-debugging-port=${CDP_PORT}`], {
+    child = spawn(ELECTRON_BIN, [MAIN_JS, "--disable-gpu", "--force-dark-mode", `--remote-debugging-port=${CDP_PORT}`], {
       cwd: workDir,
       env: {
         ...process.env,
@@ -93,6 +95,9 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     const shoot = async (id: ScreenId) => {
       if (!wanted.has(id)) return;
       log(`Screen: ${id}`);
+      // Connecting reloads the page, which drops the emulated colour
+      // scheme, so set it again before every shot.
+      await page.emulateMedia({ colorScheme: "dark" });
       await sleep(800);
       fs.mkdirSync(screenDir(id), { recursive: true });
       await page.screenshot({ path: path.join(screenDir(id), "electron.png"), timeout: 15000 });

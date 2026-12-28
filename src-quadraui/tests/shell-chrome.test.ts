@@ -76,14 +76,14 @@ test("switching panels from the activity bar shows each panel's own sidebar body
     clickActivityIcon(h, "Q");
     h.refresh();
     assert.equal(bq.activePanel, PANEL_QUERIES);
-    h.assertText("No saved queries yet.");
+    h.assertText("No Saved Queries");
     h.assertNotText("fruit");
 
     clickActivityIcon(h, "H");
     h.refresh();
     assert.equal(bq.activePanel, PANEL_HISTORY);
-    h.assertText("No query history yet.");
-    h.assertNotText("No saved queries yet.");
+    h.assertText("No Query History");
+    h.assertNotText("No Saved Queries");
 
     clickActivityIcon(h, "D");
     h.refresh();
@@ -170,14 +170,20 @@ test("hiding and showing the sidebar from the View menu", async () => {
 
     h.clickText("View");
     h.refresh();
-    h.clickText("Toggle Sidebar");
+    // "Toggle", not the whole label: the label's centre lands on the
+    // sidebar divider, which takes the click from the open menu
+    // (JDonaghy/quadraui#3921).
+    h.clickText("Toggle");
     h.refresh();
     assert.equal(bq.sidebarVisible, false);
     h.assertNotText("Filter");
 
     h.clickText("View");
     h.refresh();
-    h.clickText("Toggle Sidebar");
+    // "Toggle", not the whole label: the label's centre lands on the
+    // sidebar divider, which takes the click from the open menu
+    // (JDonaghy/quadraui#3921).
+    h.clickText("Toggle");
     h.refresh();
     assert.equal(bq.sidebarVisible, true);
     h.assertText("Filter");

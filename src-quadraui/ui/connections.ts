@@ -197,6 +197,9 @@ function renderSidebar(options: ConnectionsScreenOptions, m: Metrics) {
       : List(shown.map(({ c }) => connectionRow(c)), {
           id: "connections:list",
           bordered: false,
+          // The row open in the card stays highlighted whether or not the
+          // list has keyboard focus, as Beekeeper's sidebar does.
+          hasFocus: selectedRow !== -1,
           selected: selectedRow === -1 ? undefined : selectedRow,
           onSelect: (row: number) => options.onSelect(shown[row].idx),
           onActivate: (row: number) => options.onSelect(shown[row].idx),

@@ -34,7 +34,7 @@
  H │ [Filter               ]  Connection Type                                                       
    │                           SQLite ▾                                                             
    │ SAVED  1                 Database File                                                         
-   │ ╭─SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   │ ▶ SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
    │ │                     │                                                                        
    │ │                     │                                                   [ Test ] [ Connect ] 
    │ │                     │                                                                        
@@ -79,11 +79,16 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
- D │ TABLES                          Query 1×                                                     + 
- Q │[Filter                        ]                                                                
- H │                                                                                                
-   │                                 [  Save  │  Run  ][ ▾ ▾ ][  Format  ]                          
-   │                                 1 select * from customers                                      
+ D │ TABLES            Query 1×                                                                   + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    1 select * from customers                                                    
+   │    PK id  integer                                                                              
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -92,30 +97,25 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │▾ TBL customers                  ───────────────────────────────────────────────────────────────
-   │    PK id (INTEGER) PK           ╭─────────────────────────────────────────────────────────────╮
-   │     name (TEXT)                 │ id           │ name          │ email        │ created_at    │
-   │     email (TEXT)                │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
-   │     created_at (TEXT)           │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
-   │▸ TBL orders                     │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
-   │▸ VW recent_orders (view)        │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
-   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                               ┌────────────────────────────┐│
-   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
- S │                                  5 rows    5 ms                 └────────────────────────────┘]
+   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                             ┌────────────────────────────┐│
+   │                   │                                             │Connected: Parity Fixture × ││
+ S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
 Query OKSQLITE                                                                          5 row(s)5 ms
 </pre></details>
       </section>
@@ -129,43 +129,43 @@ Query OKSQLITE                                                                  
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
- D │ TABLES                          Query 1× customers×                                          + 
- Q │[Filter                        ]                                                                
- H │                                                                                                
-   │                                  id ▾          equals ▾                [Enter Value           ]
-   │                                 [ Raw ][ + ][ Filter ]                                         
-   │                                 ╭─────────────────────────────────────────────────────────────╮
-   │                                 │ 🔑id (INTEGE │ name (TEXT)   │ email (TEXT) │ created_at (T │
-   │                                 │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
-   │                                 │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
-   │                                 │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
-   │                                 │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
-   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │▾ TBL customers                  │                                                             │
-   │    PK id (INTEGER) PK           │                                                             │
-   │     name (TEXT)                 │                                                             │
-   │     email (TEXT)                │                                                             │
-   │     created_at (TEXT)           │                                                             │
-   │▸ TBL orders                     │                                                             │
-   │▸ VW recent_orders (view)        │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                               ┌────────────────────────────┐│
-   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
- S │                                  50 ▾   [ &lt; ] 1-5 of 5   [ &gt; ]  └────────────────────────────┘]
+ D │ TABLES            Query 1× customers×                                                        + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers     id ▾          equals ▾                [Enter Value                         ]
+   │    PK id  integer [ Raw ][ + ][ Filter ]                                                       
+   │     name     text ╭───────────────────────────────────────────────────────────────────────────╮
+   │     email    text │ 🔑id (INTEGER)   │ name (TEXT)      │ email (TEXT)    │ created_at (TEXT) │
+   │     created… text │ 1                │ Ada Lovelace     │ ada@example.com │ 2026-01-12        │
+   │▸ TBL orders       │ 2                │ Alan Turing      │ alan@example.c… │ 2026-02-03        │
+   │▸ VW recent_orders │ 3                │ Grace Hopper     │ grace@example.… │ 2026-02-20        │
+   │                   │ 4                │ Katherine Johns… │ katherine@exam… │ 2026-03-01        │
+   │                   │ 5                │ Margaret Hamilt… │ margaret@examp… │ 2026-03-14        │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                             ┌────────────────────────────┐│
+   │                   ╰─────────────────────────────────────────────│Connected: Parity Fixture × │╯
+ S │                    50 ▾   [ &lt; ] 1-5 of 5   [ &gt; ]                └────────────────────────────┘]
 Query OKSQLITE                                                                              5 row(s)
 </pre></details>
       </section>
@@ -179,43 +179,43 @@ Query OKSQLITE                                                                  
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
- D │ TABLES                          ╭─ Go to Table ────────────────────────────────────────────[L]╮
- Q │[Filter                        ] │&gt;                                                            │
- H │                                 ├─────────────────────────────────────────────────────────────┤
-   │                                 │▶ TBL customers                                              │
-   │                                 │  TBL orders                                                 │
-   │                                 │  VW recent_orders (view)                                    │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │▾ TBL customers                  │                                                             │
-   │    PK id (INTEGER) PK           │                                                             │
-   │     name (TEXT)                 │                                                             │
-   │     email (TEXT)                │                                                             │
-   │     created_at (TEXT)           │                                                             │
-   │▸ TBL orders                     │                                                             │
-   │▸ VW recent_orders (view)        │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                               ┌────────────────────────────┐│
-   │                                 │                               │Connected: Parity Fixture × ││
- S │                                 ╰───────────────────────────────└────────────────────────────┘╯
+ D │ TABLES            ╭─ Go to Table ──────────────────────────────────────────────────────────[L]╮
+ Q │[Filter          ] │&gt;                                                                          │
+ H │ENTITIES  3        ├───────────────────────────────────────────────────────────────────────────┤
+   │▾ TBL customers    │▶ TBL customers                                                            │
+   │    PK id  integer │  TBL orders                                                               │
+   │     name     text │  VW recent_orders (view)                                                  │
+   │     email    text │                                                                           │
+   │     created… text │                                                                           │
+   │▸ TBL orders       │                                                                           │
+   │▸ VW recent_orders │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                             ┌────────────────────────────┐│
+   │                   │                                             │Connected: Parity Fixture × ││
+ S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
 Query OKSQLITE                                                                          5 row(s)4 ms
 </pre></details>
       </section>
@@ -229,11 +229,16 @@ Query OKSQLITE                                                                  
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
                                                                                                     
- D │ TABLES                          Query 1×                                                     + 
- Q │[Filter                        ]                                                                
- H │                                                                                                
-   │                                 [  Save  │  Run  ][ ▾ ▾ ][  Format  ]                          
-   │                                 1 select * from customers                                      
+ D │ TABLES            Query 1×                                                                   + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES┌────────────┐                                                                          
+   │▾ TBL cu│ Open       │elect * from customers                                                    
+   │    PK i│ Copy Name  │                                                                          
+   │     nam│ Refresh    │                                                                          
+   │     ema└────────────┘                                                                          
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -242,30 +247,25 @@ Query OKSQLITE                                                                  
    │                                                                                                
    │                                                                                                
    │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │                                                                                                
-   │        ┌────────────┐                                                                          
-   │▾ TBL cu│ Open       │           ───────────────────────────────────────────────────────────────
-   │    PK i│ Copy Name  │           ╭─────────────────────────────────────────────────────────────╮
-   │     nam│ Refresh    │           │ id           │ name          │ email        │ created_at    │
-   │     ema└────────────┘           │ 1            │ Ada Lovelace  │ ada@example… │ 2026-01-12    │
-   │     created_at (TEXT)           │ 2            │ Alan Turing   │ alan@exampl… │ 2026-02-03    │
-   │▸ TBL orders                     │ 3            │ Grace Hopper  │ grace@examp… │ 2026-02-20    │
-   │▸ VW recent_orders (view)        │ 4            │ Katherine Jo… │ katherine@e… │ 2026-03-01    │
-   │                                 │ 5            │ Margaret Ham… │ margaret@ex… │ 2026-03-14    │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                                                             │
-   │                                 │                               ┌────────────────────────────┐│
-   │                                 ╰───────────────────────────────│Connected: Parity Fixture × │╯
- S │                                  5 rows    4 ms                 └────────────────────────────┘]
+   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                             ┌────────────────────────────┐│
+   │                   │                                             │Connected: Parity Fixture × ││
+ S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
 Query OKSQLITE                                                                          5 row(s)4 ms
 </pre></details>
       </section>

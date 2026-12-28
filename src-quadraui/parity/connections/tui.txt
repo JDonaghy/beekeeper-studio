@@ -5,7 +5,7 @@
  H │ [Filter               ]  Connection Type                                                       
    │                           SQLite ▾                                                             
    │ SAVED  1                 Database File                                                         
-   │ ╭─SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   │ ▶ SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
    │ │                     │                                                                        
    │ │                     │                                                   [ Test ] [ Connect ] 
    │ │                     │                                                                        

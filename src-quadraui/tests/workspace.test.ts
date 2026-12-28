@@ -55,13 +55,13 @@ test("the sidebar lists tables, and expanding one shows its columns", async () =
     clickButton(h, "conn:connect");
     await bq.app.drain(5000);
     h.refresh();
-    h.assertText("fruit", "fruit_view (view)");
+    h.assertText("fruit", "fruit_view");
     h.assertNotText("id (integer)");
 
     h.find({ id: "sidebar:tree" }).row("fruit").toggle();
     await bq.app.drain(5000);
     h.refresh();
-    h.assertText("id (integer) PK", "name (text)");
+    h.assertText("id", "integer", "name", "text");
   } finally {
     h.close();
   }

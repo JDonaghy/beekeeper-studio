@@ -1129,8 +1129,8 @@ class BeekeeperQuadraui {
     const visible = this.screen === "workspace" && this.sidebarVisible;
     this.app?.shell?.setSidebarVisible(visible);
     if (!visible) return Text("");
-    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No saved queries yet.");
-    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No query history yet.");
+    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No Saved Queries");
+    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No Query History");
     return renderSidebar({
       tables: this.tables,
       expandedTables: this.expandedTables,
@@ -1140,6 +1140,7 @@ class BeekeeperQuadraui {
       onToggleExpand: (path: number[]) => this._toggleTable(path),
       onActivateTable: (path: number[]) => this._openTableTab(path),
       onContextMenu: (index: number, position: { x: number; y: number }) => this._onSidebarContextMenu(index, position),
+      compact: getCurrentCtx()?.cellGrid() ?? true,
     });
   }
 
