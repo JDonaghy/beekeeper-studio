@@ -24,7 +24,11 @@ async function main() {
   const bq = new BeekeeperQuadraui(100, 40, undefined, fakeConnectionStoreSeededWithFixture());
   await bq.ready;
   const h = harness(bq.app);
-  await driveToScreen(bq, h, screen);
+  // The harness's right-click carries terminal cell coordinates, which the
+  // native window would read as pixels and open the menu in its corner, so
+  // the native window opens on the workspace and the driver right-clicks
+  // the row itself (`NATIVE_RIGHT_CLICKS` in `quadraui-driver.ts`).
+  await driveToScreen(bq, h, screen === "context-menu" ? "workspace" : screen);
   h.close();
   bq.app.runNative("Beekeeper (quadraui)");
 }

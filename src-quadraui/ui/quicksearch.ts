@@ -14,17 +14,19 @@
 // render, and `main.ts` hands the filtered, pre-scored result back in as
 // `Palette`'s own `items`.
 //
-// `main.ts` swaps the whole workspace body for this leaf while it's open
-// (never a `showOverlay` call) -- the same "replace the body" shape the
-// db_client_app.ts example above uses for its own palette, confirmed
-// against a bare `Palette` sibling painting as an ordinary block-layout
-// row rather than a floating, dimmed-background overlay the way a
-// `showOverlay("context_menu"/"toast"/..., ...)` call does.
+// `main.ts` swaps the tab area for this while it's open (never a
+// `showOverlay` call): `@quadraui/node/app` can open a layout tree as a
+// modal dialog (`showDialog`, with a title and a button row) but not as a
+// bare floating popover, which is what Beekeeper's quick search is. So on
+// the desktop the palette sits where Beekeeper floats it, at the top of the
+// tab area, centred and only as wide and tall as Beekeeper's; on a
+// terminal it takes the whole area, where every cell counts.
 
 import type { TableInfo } from "../services/db.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
-const { Palette } = require("@quadraui/node/app");
+const { getCurrentCtx } = require("@quadraui/node");
+const { Column, Palette, Row, Text } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
 
 /** The palette's own widget id -- `main.ts`'s own `_openQuickSearch` focuses it by this id. */
@@ -54,18 +56,19 @@ interface QuickSearchOptions {
   onClose: () => void;
 }
 
-/** The quick-search leaf `main.ts`'s own `_view` swaps in while open -- see this file's own top doc for why that's a body swap, not an overlay. */
+/** The quick search `main.ts`'s own `_view` swaps in for the tab area while open -- see this file's own top doc for why that's a swap, not an overlay. */
 function renderQuickSearch(options: QuickSearchOptions) {
+  const compact = getCurrentCtx()?.cellGrid() ?? true;
   const entries = filterQuickSearch(options.tables, options.query);
   const items = entries.map(({ table }) => ({
-    text: cell(table.kind === "view" ? `${table.name} (view)` : table.name),
+    text: cell(table.name),
     detail: table.schema ? cell(table.schema) : null,
     icon: SCHEMA_OBJECT_ICONS[table.kind],
   }));
   const selectedIdx = items.length === 0 ? 0 : Math.max(0, Math.min(items.length - 1, options.selectedIdx));
-  return Palette(items, {
+  const palette = Palette(items, {
     id: QUICK_SEARCH_ID,
-    title: "Go to Table",
+    title: "Quick Search",
     hasFocus: true,
     query: options.query,
     selectedIdx,
@@ -76,7 +79,22 @@ function renderQuickSearch(options: QuickSearchOptions) {
       if (entry) options.onConfirm(entry.index);
     },
     onClose: options.onClose,
+    ...(compact ? {} : { size: PALETTE_WIDTH_PX }),
   });
+  if (compact) return palette;
+  const spacer = () => Text("", { size: "1fr" });
+  return Column([Row([spacer(), palette, spacer()], { size: paletteHeight(items.length) }), spacer()], { padding: { x: 0, y: 6 } });
+}
+
+/** Beekeeper's quick search box width, in pixels. */
+const PALETTE_WIDTH_PX = 500;
+/** The most result rows the desktop palette grows to before it scrolls. */
+const PALETTE_MAX_ROWS = 10;
+
+/** The desktop palette's height: its title and query rows plus one row per result, up to `PALETTE_MAX_ROWS`. */
+function paletteHeight(rows: number): number {
+  const line = getCurrentCtx()?.lineHeight() ?? 20;
+  return Math.ceil((Math.min(Math.max(rows, 1), PALETTE_MAX_ROWS) + 3) * line + 8);
 }
 
 module.exports = { QUICK_SEARCH_ID, filterQuickSearch, renderQuickSearch };

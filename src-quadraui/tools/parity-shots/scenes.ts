@@ -52,6 +52,10 @@ async function toConnections(bq: Shell, h: Harness): Promise<void> {
 async function toWorkspace(bq: Shell, h: Harness): Promise<void> {
   clickButton(h, "conn:connect");
   await settle(bq, h);
+  // Lets the "Connected" toast time out: Beekeeper shows none on connect,
+  // and it would cover the bottom-right of every later screen.
+  h.tick(24);
+  h.refresh();
   bq.tabs[0].doc.setText("select * from customers");
   h.clickText("Run");
   await settle(bq, h);

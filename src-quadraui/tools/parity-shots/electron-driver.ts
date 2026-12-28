@@ -98,6 +98,10 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
       // Connecting reloads the page, which drops the emulated colour
       // scheme, so set it again before every shot.
       await page.emulateMedia({ colorScheme: "dark" });
+      // The dark theme doesn't always take on the first try; a light shot
+      // would compare against the wrong theme, so wait for Beekeeper's own
+      // dark-theme class on the body and fail rather than shoot a light one.
+      await page.waitForFunction(() => document.body.classList.contains("dark-theme"), undefined, { timeout: 15000 });
       await sleep(800);
       fs.mkdirSync(screenDir(id), { recursive: true });
       await page.screenshot({ path: path.join(screenDir(id), "electron.png"), timeout: 15000 });

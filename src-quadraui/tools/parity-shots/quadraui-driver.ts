@@ -3,7 +3,8 @@
 //
 // Each screen is its own process: `scene.ts <screen>` drives a fresh shell to
 // that screen in-process (by widget id and text, see `scenes.ts`) and only
-// then opens the native window, so nothing here clicks at a pixel position.
+// then opens the native window. The one exception is the context menu, which
+// needs a real right-click (`NATIVE_RIGHT_CLICKS`).
 // Every process runs on a throwaway `Xvfb` display sized to the window, with
 // `HOME` pointed at a temp directory, so neither the operator's screen nor
 // their real app db is touched.
@@ -13,9 +14,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startXvfb } from "./xvfb.ts";
-import { placeWindow, sleep, waitForWindow } from "./window.ts";
+import { click, placeWindow, sleep, waitForWindow } from "./window.ts";
 import { captureWindow } from "./capture.ts";
-import { SCREENS, SRC_QUADRAUI_DIR, WINDOW_HEIGHT, WINDOW_WIDTH, screenDir } from "./config.ts";
+import { SCREENS, SRC_QUADRAUI_DIR, WINDOW_HEIGHT, WINDOW_WIDTH, type ScreenId, screenDir } from "./config.ts";
 
 const NODE_BIN = process.execPath;
 const TSX_CLI = path.join(SRC_QUADRAUI_DIR, "node_modules", "tsx", "dist", "cli.mjs");
@@ -24,6 +25,16 @@ const WINDOW_TITLE = "Beekeeper (quadraui)";
 
 /** A blank (all one colour) 1280x800 PNG is about 3 KB; any real frame is far larger. */
 const BLANK_PNG_MAX_BYTES = 8000;
+
+/**
+ * Screens finished with a real right-click in the native window, at a point
+ * in window pixels: the sidebar's `customers` row, as the workspace capture
+ * places it. Re-measure from `parity/workspace/quadraui.png` if the
+ * sidebar's layout moves that row.
+ */
+const NATIVE_RIGHT_CLICKS: Partial<Record<ScreenId, [number, number]>> = {
+  "context-menu": [130, 150],
+};
 
 /**
  * Captures until two consecutive frames are identical and not blank, so a
@@ -64,7 +75,13 @@ export async function captureQuadraui(log: (msg: string) => void): Promise<void>
         });
         const windowId = await waitForWindow(xvfb.display, WINDOW_TITLE, 60000);
         await placeWindow(xvfb.display, windowId, WINDOW_WIDTH, WINDOW_HEIGHT);
-        await captureSettled(xvfb.display, windowId, path.join(screenDir(screen.id), "quadraui.png"));
+        const outFile = path.join(screenDir(screen.id), "quadraui.png");
+        await captureSettled(xvfb.display, windowId, outFile);
+        const rightClick = NATIVE_RIGHT_CLICKS[screen.id];
+        if (rightClick) {
+          await click(xvfb.display, windowId, rightClick[0], rightClick[1], 3);
+          await captureSettled(xvfb.display, windowId, outFile);
+        }
       } finally {
         if (child) {
           const exited = new Promise((resolve) => child!.once("exit", resolve));

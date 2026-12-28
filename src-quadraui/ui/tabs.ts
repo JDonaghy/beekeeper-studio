@@ -156,13 +156,6 @@ function createTableTab(id: string, tableName: string, schema: string | null): T
   };
 }
 
-/** Result rows as `Table` rows, with SQL `NULL` spelled out. */
-function toTableRows(rows: CellValue[][]) {
-  return rows.map((row) => ({
-    cells: row.map((v) => cell(v === null ? "NULL" : String(v))),
-  }));
-}
-
 /** A query tab's own toolbar handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
 interface QueryTabHandlers {
   onToolbarAction: (tabId: string, actionId: string) => void;
@@ -302,14 +295,26 @@ function contentWidths(titles: string[], rows: string[][]): unknown[] {
   });
 }
 
+/**
+ * A grid's columns and rows as Beekeeper lays them out: a right-aligned
+ * row-number column first, numbered from `firstRow`, then every column
+ * sized to its content. `lastRow` is the highest number the grid can show,
+ * so the number column is wide enough for it before those rows load.
+ */
+function numberedGrid(titles: string[], rows: CellValue[][], firstRow: number, lastRow: number) {
+  const allTitles = ["", ...titles];
+  const texts = rows.map((row, i) => [String(firstRow + i), ...row.map((v) => (v === null ? "NULL" : String(v)))]);
+  const widths = contentWidths(allTitles, [...texts, [String(lastRow)]]);
+  return {
+    columns: allTitles.map((title, i) => ({ title, width: widths[i], ...(i === 0 ? { align: "Right" } : {}) })),
+    rows: texts.map((row) => ({ cells: row.map(cell) })),
+  };
+}
+
 /** One statement's results `Table`, styled like Beekeeper's own result grid: a row-number column, columns sized to their content, striped rows, its row height and cell padding. */
 function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number, handlers: QueryTabHandlers) {
-  const titles = ["", ...(result.columns.length ? result.columns : ["(no columns)"])];
-  const texts = result.rows.map((row, i) => [String(i + 1), ...row.map((v) => (v === null ? "NULL" : String(v)))]);
-  const widths = contentWidths(titles, texts);
-  const tableColumns = titles.map((title, i) => ({ title, width: widths[i], ...(i === 0 ? { align: "Right" } : {}) }));
-  const rows = texts.map((row) => ({ cells: row.map(cell) }));
-  return Table(tableColumns, rows, {
+  const grid = numberedGrid(result.columns.length ? result.columns : ["(no columns)"], result.rows, 1, result.rows.length);
+  return Table(grid.columns, grid.rows, {
     id: `${tab.id}:results:${resultIndex}`,
     size: "EqualShare",
     bordered: true,
@@ -404,7 +409,7 @@ function columnHeaderTitle(name: string, columnInfo: ColumnInfo[]): string {
   const info = columnInfo.find((c) => c.name === name);
   if (!info) return name;
   const pk = info.primaryKey ? "\u{1F511} " : "";
-  return `${pk}${name} (${info.dataType})`;
+  return `${pk}${name} ${info.dataType.toUpperCase()}`;
 }
 
 /** A table tab's own filter-bar/paging-footer handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
@@ -428,7 +433,42 @@ interface TableTabHandlers {
   onContextMenu: (idx: number, position: { x: number; y: number }) => void;
 }
 
-/** One `RowFilterBuilder`/`BuilderFilter.vue` row: an AND/OR conjunction (every row but the first), a column `Select`, an operator `Select` and a value `TextField` -- disabled for a null-check operator, since `=`/`like`/... both document and `local-db.ts`'s own `normalizeFilters` enforce that a null check takes no comparison value. */
+/** A button just wide enough for `label`: `[ label ]` on a terminal, the label plus Beekeeper's button padding on the desktop. */
+function buttonWidth(label: string): number {
+  return getCurrentCtx()?.cellGrid() ?? true ? (label.length + 4) * 8 : label.length * 8 + 24;
+}
+
+/** A filter bar row's height: one line on a terminal, Beekeeper's 30 px control height on the desktop. */
+function filterRowHeight(): number {
+  return getCurrentCtx()?.cellGrid() ?? true ? 16 : 30;
+}
+
+/** The raw/builder toggle that leads the filter bar, as Beekeeper's `</>` button does. */
+function filterModeToggle(tab: TableTab, handlers: TableTabHandlers) {
+  const label = tab.filterMode === "raw" ? "Builder" : "Raw";
+  return Button(label, {
+    id: `${tab.id}:filter:mode-toggle`,
+    size: buttonWidth(label),
+    variant: "Ghost",
+    tooltip: "Toggle Filter Type",
+    onClick: () => handlers.onFilterModeToggle(),
+  });
+}
+
+/** The Filter button that ends the filter bar's first row: Beekeeper's yellow search button. */
+function filterApplyButton(tab: TableTab, handlers: TableTabHandlers) {
+  return Button("Filter", { id: `${tab.id}:filter:apply`, size: buttonWidth("Filter"), variant: "Primary", onClick: () => handlers.onFilterApply() });
+}
+
+/**
+ * One `RowFilterBuilder`/`BuilderFilter.vue` row: a column `Select`, an
+ * operator `Select` and a value `TextField`, disabled for a null-check
+ * operator, since `=`/`like`/... both document and `local-db.ts`'s own
+ * `normalizeFilters` enforce that a null check takes no comparison value.
+ * The first row is led by the raw/builder toggle and ends with Add and
+ * Filter, all on one line as in Beekeeper; every later row is led by its
+ * AND/OR conjunction instead.
+ */
 function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, handlers: TableTabHandlers) {
   const colIdx = Math.max(tab.columns.indexOf(row.field), 0);
   const opIdx = Math.max(
@@ -437,7 +477,9 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
   );
   const operator = FILTER_OPERATORS[opIdx];
   const items = [];
-  if (index > 0) {
+  if (index === 0) {
+    items.push(filterModeToggle(tab, handlers));
+  } else {
     items.push(
       Select(["AND", "OR"], {
         id: `${tab.id}:filter:row:${index}:conj`,
@@ -473,32 +515,38 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
     }),
   );
   if (tab.builderFilters.length > 1) {
-    items.push(Button("\u2212", { id: `${tab.id}:filter:row:${index}:remove`, size: "content", tooltip: "Remove filter", onClick: () => handlers.onFilterRemoveRow(index) }));
+    items.push(Button("\u2212", { id: `${tab.id}:filter:row:${index}:remove`, size: buttonWidth("\u2212"), variant: "Ghost", tooltip: "Remove filter", onClick: () => handlers.onFilterRemoveRow(index) }));
   }
-  return Row(items, { size: "content" });
+  if (index === 0) {
+    items.push(
+      Button("+", { id: `${tab.id}:filter:add`, size: buttonWidth("+"), variant: "Ghost", tooltip: "Add filter", onClick: () => handlers.onFilterAddRow() }),
+      filterApplyButton(tab, handlers),
+    );
+  }
+  return Row(items, { size: filterRowHeight(), gap: filterGap() });
+}
+
+/** The space between the filter bar's controls: none on a terminal, where every cell counts. */
+function filterGap(): number {
+  return getCurrentCtx()?.cellGrid() ?? true ? 0 : 6;
 }
 
 /**
- * `RowFilterBuilder.vue`'s own filter bar, above the results grid: the
- * raw/builder toggle, and either a single `WHERE`-body `TextField` (raw
- * mode) or one `renderFilterRow` per `TableTab.builderFilters` entry plus
- * Add/Apply buttons (builder mode, the default). `null` before the
- * table's own columns have loaded -- there's nothing to filter on yet,
- * the same `v-if="table.columns && table.columns.length"` guard the real
- * component applies.
+ * `RowFilterBuilder.vue`'s own filter bar, above the results grid: either
+ * a single `WHERE`-body `TextField` (raw mode) or one `renderFilterRow` per
+ * `TableTab.builderFilters` entry (builder mode, the default). `null`
+ * before the table's own columns have loaded -- there's nothing to filter
+ * on yet, the same `v-if="table.columns && table.columns.length"` guard
+ * the real component applies.
  */
 function renderFilterBar(tab: TableTab, handlers: TableTabHandlers) {
   if (tab.columns.length === 0) return null;
-  const modeToggle = Button(tab.filterMode === "raw" ? "Builder" : "Raw", {
-    id: `${tab.id}:filter:mode-toggle`,
-    size: "content",
-    tooltip: "Toggle Filter Type",
-    onClick: () => handlers.onFilterModeToggle(),
-  });
+  const compact = getCurrentCtx()?.cellGrid() ?? true;
+  const padding = compact ? undefined : { x: 8, y: 6 };
   if (tab.filterMode === "raw") {
     return Row(
       [
-        modeToggle,
+        filterModeToggle(tab, handlers),
         TextField(tab.rawFilter, {
           id: `${tab.id}:filter:raw`,
           size: "EqualShare",
@@ -506,24 +554,16 @@ function renderFilterBar(tab: TableTab, handlers: TableTabHandlers) {
           onChange: (value: string) => handlers.onFilterRawChange(value),
           onSubmit: () => handlers.onFilterApply(),
         }),
-        Button("Filter", { id: `${tab.id}:filter:apply`, size: "content", onClick: () => handlers.onFilterApply() }),
+        filterApplyButton(tab, handlers),
       ],
-      { size: "content" },
+      { size: filterRowHeight() + (compact ? 0 : 12), gap: filterGap(), padding },
     );
   }
+  const rows = tab.builderFilters.length;
+  const height = rows * filterRowHeight() + (rows - 1) * filterGap() + (compact ? 0 : 12);
   return Column(
-    [
-      ...tab.builderFilters.map((row, i) => renderFilterRow(tab, row, i, handlers)),
-      Row(
-        [
-          modeToggle,
-          Button("+", { id: `${tab.id}:filter:add`, size: "content", tooltip: "Add filter", onClick: () => handlers.onFilterAddRow() }),
-          Button("Filter", { id: `${tab.id}:filter:apply`, size: "content", onClick: () => handlers.onFilterApply() }),
-        ],
-        { size: "content" },
-      ),
-    ],
-    { size: "content" },
+    tab.builderFilters.map((row, i) => renderFilterRow(tab, row, i, handlers)),
+    { size: height, gap: filterGap(), padding },
   );
 }
 
@@ -543,6 +583,7 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
   const position = tab.rows.length === 0 ? "No rows" : `${tab.windowStart + 1}-${windowEnd} of ${tab.rowCount !== null ? tab.rowCount : "?"}`;
   const atStart = tab.windowStart === 0;
   const atEnd = tab.rowCount !== null && windowEnd >= tab.rowCount;
+  const compact = getCurrentCtx()?.cellGrid() ?? true;
   return Row(
     [
       Select(
@@ -554,21 +595,20 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
           onChange: (idx: number) => handlers.onPageSizeChange(PAGE_SIZE_CHOICES[idx]),
         },
       ),
-      Button("<", { id: `${tab.id}:footer:prev`, size: "content", disabled: atStart, tooltip: "Previous page", onClick: () => handlers.onPagePrev() }),
-      Text(` ${position} `, { size: "content" }),
-      Button(">", { id: `${tab.id}:footer:next`, size: "content", disabled: atEnd, tooltip: "Next page", onClick: () => handlers.onPageNext() }),
+      Button("<", { id: `${tab.id}:footer:prev`, size: buttonWidth("<"), variant: "Ghost", disabled: atStart, tooltip: "Previous page", onClick: () => handlers.onPagePrev() }),
+      Text(position, { size: "content", valign: "Center" }),
+      Button(">", { id: `${tab.id}:footer:next`, size: buttonWidth(">"), variant: "Ghost", disabled: atEnd, tooltip: "Next page", onClick: () => handlers.onPageNext() }),
       Text("", { size: "EqualShare" }),
-      Button("Refresh", { id: `${tab.id}:footer:refresh`, size: "content", onClick: () => handlers.onRefresh() }),
+      Button("Refresh", { id: `${tab.id}:footer:refresh`, size: buttonWidth("Refresh"), variant: "Secondary", onClick: () => handlers.onRefresh() }),
     ],
-    { size: "content" },
+    { size: filterRowHeight() + (compact ? 0 : 12), gap: filterGap(), padding: compact ? undefined : { x: 8, y: 6 } },
   );
 }
 
 function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
-  const tableColumns = tab.columns.length
-    ? tab.columns.map((name) => ({ title: columnHeaderTitle(name, tab.columnInfo) }))
-    : [{ title: "(loading...)" }];
-  const tableRows = toTableRows(tab.rows);
+  const titles = tab.columns.length ? tab.columns.map((name) => columnHeaderTitle(name, tab.columnInfo)) : ["(loading...)"];
+  const lastRow = tab.rowCount ?? tab.windowStart + tab.rows.length;
+  const { columns: tableColumns, rows: tableRows } = numberedGrid(titles, tab.rows, tab.windowStart + 1, lastRow);
   // `window` is only meaningful once the total is known -- before the first
   // page lands there's nothing to window against yet.
   const window = tab.rowCount !== null ? { start: tab.windowStart, total: tab.rowCount } : undefined;
@@ -597,9 +637,11 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
     // `ui/tabs.ts`'s own test coverage) since `windowStart` itself only
     // moves on a `RowsRequested` reply, not on every wheel notch.
     scrollOffset: window ? tab.windowStart : undefined,
-    sort: tab.sortCol !== null ? ([tab.sortCol, tab.sortAscending] as [number, boolean]) : undefined,
+    // Column 0 is the row numbers, so the table's own columns sit one
+    // to the right of their `tab.columns` index.
+    sort: tab.sortCol !== null ? ([tab.sortCol + 1, tab.sortAscending] as [number, boolean]) : undefined,
     onRowsRequested: handlers.onRowsRequested,
-    onSort: handlers.onSort,
+    onSort: (col: number, ascending: boolean) => (col > 0 ? handlers.onSort(col - 1, ascending) : undefined),
     onContextMenu: handlers.onContextMenu,
   });
   const filterBar = renderFilterBar(tab, handlers);

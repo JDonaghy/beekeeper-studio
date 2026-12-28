@@ -1,6 +1,6 @@
  File  Query  View                                                                                  
                                                                                                     
- D │ TABLES            Query 1×                                                                   + 
+ D │ TABLES            Query #1×                                                                  + 
  Q │[Filter          ]                                                                              
  H │ENTITIES  3                                                                                     
    │▾ TBL customers    1 select * from customers                                                    
@@ -34,7 +34,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                             ┌────────────────────────────┐│
-   │                   │                                             │Connected: Parity Fixture × ││
- S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
-Query OKSQLITE                                                                          5 row(s)5 ms
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 

@@ -123,6 +123,8 @@ class BeekeeperQuadraui {
   status = "Not connected";
   /** `ConnectionSpec["client"]` of the live session, for the status bar's own type segment -- `null` before a connection succeeds. */
   connectionType: string | null = null;
+  /** The open connection's display name (its saved name, else its path or driver), for the status bar; `null` when disconnected. */
+  connectionName: string | null = null;
 
   db: DbService;
   connectionStore: ConnectionStore;
@@ -364,7 +366,8 @@ class BeekeeperQuadraui {
         this._connectionSpec = spec;
         this.screen = "workspace";
         this.connectionType = spec.client;
-        this.status = `Connected: ${this.form.name || this.form.path || spec.client}`;
+        this.connectionName = this.form.name || this.form.path || spec.client;
+        this.status = `Connected: ${this.connectionName}`;
         this._pushToast(this.status, "Success");
         if (this.form.id !== null) {
           this._recordRecent({ id: this.form.id, name: this.form.name, driver: DRIVERS[this.form.driverIdx] });
@@ -466,6 +469,7 @@ class BeekeeperQuadraui {
       this.session = null;
       this._connectionSpec = null;
       this.connectionType = null;
+      this.connectionName = null;
       this.screen = "connections";
       this.status = "Disconnected";
       this.tables = [];
@@ -565,7 +569,15 @@ class BeekeeperQuadraui {
     if (!table) return;
     if (id === "sidebar-ctx:open") return this._openTableTab([target.index]);
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
+    if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
+  }
+
+  /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
+  private _openSelectTop(tableName: string): void {
+    this._newTab();
+    const quoted = `"${tableName.replace(/"/g, '""')}"`;
+    this.tabs[this.activeTabIndex].doc.setText(`SELECT * FROM ${quoted} LIMIT 100;`);
   }
 
   /**
@@ -864,7 +876,7 @@ class BeekeeperQuadraui {
 
   private _newTab(): void {
     this._tabSeq += 1;
-    const tab = createQueryTab(`tab:${this._tabSeq}`, `Query ${this._tabSeq}`);
+    const tab = createQueryTab(`tab:${this._tabSeq}`, `Query #${this._tabSeq}`);
     this.tabs.push(tab);
     this.activeTabIndex = this.tabs.length - 1;
   }
@@ -1147,7 +1159,7 @@ class BeekeeperQuadraui {
   /** `ShellOptions.statusBarView` -- blank on the connection screen (same reasoning as `_sidebarView`), else the connection/row-count/timing bar. */
   private _statusBarView() {
     if (this.screen !== "workspace") return Text("");
-    return renderStatusBar(this.status, this.tabs[this.activeTabIndex], this.connectionType);
+    return renderStatusBar(this.status, this.tabs[this.activeTabIndex], this.connectionType, this.connectionName);
   }
 
   private _view() {

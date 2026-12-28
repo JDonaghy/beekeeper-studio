@@ -1,16 +1,16 @@
  File  Query  View                                                                                  
                                                                                                     
- D │ TABLES            Query 1×                                                                   + 
+ D │ TABLES            Query #1×                                                                  + 
  Q │[Filter          ]                                                                              
- H │ENTITIES┌────────────┐                                                                          
-   │▾ TBL cu│ Open       │elect * from customers                                                    
-   │    PK i│ Copy Name  │                                                                          
-   │     nam│ Refresh    │                                                                          
-   │     ema└────────────┘                                                                          
-   │     created… text                                                                              
-   │▸ TBL orders                                                                                    
-   │▸ VW recent_orders                                                                              
-   │                                                                                                
+ H │ENTITIES┌──────────────────┐                                                                    
+   │▾ TBL cu│ View Data        │* from customers                                                    
+   │    PK i│──────────────────│                                                                    
+   │     nam│ Copy Name        │                                                                    
+   │     ema│──────────────────│                                                                    
+   │     cre│ SQL: Select Top  │                                                                    
+   │▸ TBL or│──────────────────│                                                                    
+   │▸ VW rec│ Refresh          │                                                                    
+   │        └──────────────────┘                                                                    
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -34,7 +34,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                             ┌────────────────────────────┐│
-   │                   │                                             │Connected: Parity Fixture × ││
- S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
-Query OKSQLITE                                                                          5 row(s)4 ms
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 

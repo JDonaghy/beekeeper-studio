@@ -43,8 +43,12 @@ const HEADER_PATH_BASE = 60_000;
 
 /** The sidebar table row's own context menu -- fixed ids (never per-row; see this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/`_onSidebarContextPick`. */
 const SIDEBAR_TABLE_CONTEXT_MENU_ITEMS = [
-  { id: "sidebar-ctx:open", label: cell("Open") },
+  { id: "sidebar-ctx:open", label: cell("View Data") },
+  { id: null, label: cell("") },
   { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
+  { id: null, label: cell("") },
+  { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
+  { id: null, label: cell("") },
   { id: "sidebar-ctx:refresh", label: cell("Refresh") },
 ];
 

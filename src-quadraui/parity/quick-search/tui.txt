@@ -1,11 +1,11 @@
  File  Query  View                                                                                  
                                                                                                     
- D │ TABLES            ╭─ Go to Table ──────────────────────────────────────────────────────────[L]╮
+ D │ TABLES            ╭─ Quick Search ─────────────────────────────────────────────────────────[L]╮
  Q │[Filter          ] │>                                                                          │
  H │ENTITIES  3        ├───────────────────────────────────────────────────────────────────────────┤
    │▾ TBL customers    │▶ TBL customers                                                            │
    │    PK id  integer │  TBL orders                                                               │
-   │     name     text │  VW recent_orders (view)                                                  │
+   │     name     text │  VW recent_orders                                                         │
    │     email    text │                                                                           │
    │     created… text │                                                                           │
    │▸ TBL orders       │                                                                           │
@@ -34,7 +34,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                             ┌────────────────────────────┐│
-   │                   │                                             │Connected: Parity Fixture × ││
- S │                   ╰─────────────────────────────────────────────└────────────────────────────┘╯
-Query OKSQLITE                                                                          5 row(s)4 ms
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 

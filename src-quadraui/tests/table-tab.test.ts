@@ -181,7 +181,7 @@ test("opening a table from the sidebar pages its rows, sorts from the header, an
     // opening a second one, and fetches nothing new.
     const callsBeforeReopen = calls.length;
     const activeBeforeReopen = bq.activeTabIndex;
-    h.clickText("Query 1");
+    h.clickText("Query #1");
     h.refresh();
     assert.notEqual(bq.activeTabIndex, activeBeforeReopen);
     h.find({ id: "sidebar:tree" }).row("big").activate();

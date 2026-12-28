@@ -112,13 +112,13 @@ test("the filter box narrows the table list", async () => {
   }
 });
 
-test("the status bar shows the connection's name and type", async () => {
+test("the status bar shows the connection's name and driver", async () => {
   const { bq, h } = await connected();
   try {
     assert.equal(bq.connectionType, "sqlite");
     const status = h.find({ id: "statusbar" });
-    assert.match(status.text, /Connected:/);
-    assert.match(status.text, /SQLITE/);
+    assert.match(status.text, new RegExp(bq.connectionName as string));
+    assert.match(status.text, /sqlite/);
   } finally {
     h.close();
   }

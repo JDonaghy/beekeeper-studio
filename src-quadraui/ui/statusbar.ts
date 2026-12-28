@@ -1,6 +1,6 @@
-// `GlobalStatusBar.vue`'s own two halves: the connection (name, via the
-// same single `status` string M1 always showed as plain text, and its
-// driver type past it) on the left, row count and query time for the
+// `GlobalStatusBar.vue`'s own two halves: the connection's name and its
+// driver on the left, as Beekeeper shows them, followed by the latest
+// status message when it says more than "connected" or "query OK"; row count and query time for the
 // active tab on the right, in `QueryEditorStatusBar.vue`'s own order
 // (row count, then execute time -- this tier has no affected-rows count
 // yet). A table tab's `rowCount` is the whole table's row total, as
@@ -12,14 +12,22 @@ import type { Tab } from "./types.ts";
 const { StatusBar } = require("@quadraui/node/app");
 const { STATUS_BG, STATUS_FG } = require("./util.ts");
 
+/** One status bar entry, padded so neighbouring entries never run together on a terminal. */
 function segment(text: string) {
-  return { text, fg: STATUS_FG, bg: STATUS_BG };
+  return { text: ` ${text} `, fg: STATUS_FG, bg: STATUS_BG };
+}
+
+/** Status messages the connection segments already say. */
+function isRoutineStatus(status: string): boolean {
+  return status === "" || status === "Query OK" || status.startsWith("Connected:");
 }
 
 /** `connectionType` is `ConnectionSpec["client"]` (`services/db.ts`) -- a driver id (`"sqlite"`, `"postgresql"`, ...), `null` before a connection succeeds. */
-function renderStatusBar(status: string, activeTab?: Tab, connectionType?: string | null) {
-  const left = [segment(status)];
-  if (connectionType) left.push(segment(connectionType.toUpperCase()));
+function renderStatusBar(status: string, activeTab?: Tab, connectionType?: string | null, connectionName?: string | null) {
+  const left = [];
+  if (connectionName) left.push(segment(connectionName));
+  if (connectionType) left.push(segment(connectionType.toLowerCase()));
+  if (!connectionName || !isRoutineStatus(status)) left.push(segment(status));
   const right: ReturnType<typeof segment>[] = [];
   if (activeTab) {
     if (activeTab.kind === "table") {
