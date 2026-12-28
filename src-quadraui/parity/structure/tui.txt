@@ -1,0 +1,40 @@
+ File  Query  View                                                                                  
+ D │ TABLES             Query #1●  orders×                                                      + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers                 [  Columns  │  Indexes  │  Relations  │  Triggers  ]            
+   │    PK id  integer  Name         │ Type     │ Nullable  │ Default Value  │ Extra  │ Comment  │  
+   │     name     text  id           │ INTEGER  │ ✓         │ (NULL)         │        │          │  
+   │     email    text  customer_id  │ INTEGER  │           │ (NULL)         │        │          │  
+   │     created… text  total_cents  │ INTEGER  │           │ (NULL)         │        │          │  
+   │▸ TBL orders        status       │ TEXT     │           │ (NULL)         │        │          │  
+   │▸ VW recent_orders                                                                              
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+ S │                   [ Data ↗ ] 8 rows                                                 [ Refresh ]
+ Parity Fixture  sqlite                                                                             

@@ -156,6 +156,15 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await sleep(2000);
     await page.mouse.move(800, 300);
     await shoot("table-tab");
+
+    // Structure: the `orders` table's Structure tab, through the menu's View Structure.
+    await sidebarTable(page, "orders").click({ button: "right" });
+    await page.getByText("View Structure").waitFor({ timeout: 5000 });
+    await page.getByText("View Structure").click();
+    await page.getByText("Default Value").first().waitFor({ timeout: 15000 });
+    await sleep(1000);
+    await page.mouse.move(800, 300);
+    await shoot("structure");
   } finally {
     try {
       await browser?.close();

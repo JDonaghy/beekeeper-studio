@@ -48,7 +48,7 @@ import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, Filte
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
-import type { QueryTab, Tab, TableTab } from "./ui/types.ts";
+import type { QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
 import type { ThemeEntry } from "./ui/themes.generated.ts";
 
 // Before anything that can load the studio's logger: see console-to-file.ts.
@@ -63,6 +63,7 @@ const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = re
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems, tabContextMenuItems } = require("./ui/tabs.ts");
+const { createStructureTab } = require("./ui/structure.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
@@ -161,6 +162,7 @@ class BeekeeperQuadraui {
   activeTabIndex = 0;
   private _tabSeq = 0;
   private _tableTabSeq = 0;
+  private _structureTabSeq = 0;
 
   /** Quick Search's own open/closed flag (`ui/quicksearch.ts`) -- `_view` swaps the whole body for it while open, the same shape Settings/Palette already use upstream. */
   quickSearchOpen = false;
@@ -483,6 +485,7 @@ class BeekeeperQuadraui {
       this.activeTabIndex = 0;
       this._tabSeq = 0;
       this._tableTabSeq = 0;
+      this._structureTabSeq = 0;
       this._newTab();
     });
   }
@@ -553,6 +556,76 @@ class BeekeeperQuadraui {
     return Promise.all([this._loadTableColumnInfo(tab), this._loadTablePage(tab, 0, tab.lastLimit)]).then(() => {});
   }
 
+  /** `this.tables`' index of the table or view named `name` in `schema`, or -1. */
+  private _tableIndex(name: string, schema: string | null): number {
+    return this.tables.findIndex((t) => t.name === name && t.schema === schema);
+  }
+
+  /**
+   * Opens the Structure tab for `this.tables[index]`, or reveals the one
+   * already open for it, as `_openTableTab` does for the data tab.
+   */
+  private _openStructureTab(index: number): Promise<void> | void {
+    if (!this.session) return;
+    const table = this.tables[index];
+    if (!table) return;
+    const existing = this.tabs.findIndex(
+      (t): t is StructureTab => t.kind === "structure" && t.tableName === table.name && t.schema === table.schema,
+    );
+    if (existing !== -1) {
+      this.activeTabIndex = existing;
+      return;
+    }
+    this._structureTabSeq += 1;
+    const tab = createStructureTab(`structure:${this._structureTabSeq}`, table.name, table.schema, table.kind);
+    this.tabs.push(tab);
+    this.activeTabIndex = this.tabs.length - 1;
+    return this._loadStructure(tab);
+  }
+
+  private async _loadStructure(tab: StructureTab): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    tab.error = null;
+    try {
+      tab.structure = await session.describeTable(tab.tableName, tab.schema, tab.entityKind);
+    } catch (err) {
+      tab.error = `Couldn't load the structure of ${tab.tableName}: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  private _structureTabById(tabId: string): StructureTab | undefined {
+    return this.tabs.find((t): t is StructureTab => t.kind === "structure" && t.id === tabId);
+  }
+
+  /** A table tab's "Structure" button. */
+  private _onOpenStructureFromTable(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    return this._openStructureTab(this._tableIndex(tab.tableName, tab.schema));
+  }
+
+  /** A Structure tab's "Data" button. */
+  private _onOpenDataFromStructure(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    if (!tab) return;
+    const index = this._tableIndex(tab.tableName, tab.schema);
+    if (index === -1) return;
+    return this._openTableTab([index]);
+  }
+
+  private _onStructurePill(tabId: string, pill: StructurePill): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) tab.activePill = pill;
+  }
+
+  private _onStructureRefresh(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    if (!tab) return;
+    tab.structure = null;
+    return this._loadStructure(tab);
+  }
+
   private _tableTabById(tabId: string): TableTab | undefined {
     return this.tabs.find((t): t is TableTab => t.kind === "table" && t.id === tabId);
   }
@@ -571,6 +644,7 @@ class BeekeeperQuadraui {
     const table = this.tables[target.index];
     if (!table) return;
     if (id === "sidebar-ctx:open") return this._openTableTab([target.index]);
+    if (id === "sidebar-ctx:structure") return this._openStructureTab(target.index);
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
     if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
@@ -611,6 +685,7 @@ class BeekeeperQuadraui {
     const tab = this.tabs.find((t) => t.id === target.tabId);
     if (!tab) return null;
     if (tab.kind === "table") return tab.rows[target.rowIdx] ?? null;
+    if (tab.kind === "structure") return null;
     if (target.resultIndex < 0) return null;
     return tab.results[target.resultIndex]?.rows[target.rowIdx] ?? null;
   }
@@ -948,6 +1023,14 @@ class BeekeeperQuadraui {
       this.tabs.splice(index + 1, 0, tab);
       this.activeTabIndex = index + 1;
       return;
+    }
+    if (source.kind === "structure") {
+      this._structureTabSeq += 1;
+      const copy = createStructureTab(`structure:${this._structureTabSeq}`, source.tableName, source.schema, source.entityKind);
+      copy.activePill = source.activePill;
+      this.tabs.splice(index + 1, 0, copy);
+      this.activeTabIndex = index + 1;
+      return this._loadStructure(copy);
     }
     this._tableTabSeq += 1;
     const tab = createTableTab(`table:${this._tableTabSeq}`, source.tableName, source.schema, source.entityKind);
@@ -1364,6 +1447,10 @@ class BeekeeperQuadraui {
       onPagePrev: (tabId: string) => this._onTablePagePrev(tabId),
       onPageNext: (tabId: string) => this._onTablePageNext(tabId),
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
+      onOpenStructure: (tabId: string) => this._onOpenStructureFromTable(tabId),
+      onStructurePill: (tabId: string, pill: StructurePill) => this._onStructurePill(tabId, pill),
+      onStructureOpenData: (tabId: string) => this._onOpenDataFromStructure(tabId),
+      onStructureRefresh: (tabId: string) => this._onStructureRefresh(tabId),
       onClose: (index: number) => this._closeTab(index),
       onReorder: (fromIndex: number, toIndex: number) => this._onTabReorder(fromIndex, toIndex),
       onTabContextMenu: (index: number, position: { x: number; y: number }) => this._onTabContextMenu(index, position),

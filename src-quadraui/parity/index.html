@@ -28,27 +28,27 @@
           <figure><figcaption>quadraui</figcaption><img src="connections/quadraui.png" alt="quadraui"></figure>
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
- D │                                                                                                
- Q │ [ + New Connection ]     Parity Fixture                                                        
- H │ [Filter               ]  Connection Type                                                       
-   │                           SQLite ▾                                                             
-   │ SAVED  1                 Database File                                                         
-   │ ▶ SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
-   │ │                     │                                                                        
-   │ │                     │                                                   [ Test ] [ Connect ] 
-   │ │                     │                                                                        
-   │ │                     │  Save Connection                                                       
-   │ │                     │  [Parity Fixture                                                     ] 
-   │ │                     │   [  Save Passwords                                [ Remove ] [ Save ] 
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ ╰─────────────────────╯                                                                        
-   │ RECENT  0                                                                                      
+ D │[ + New Connection ]                                                                            
+ Q │[Filter                 ] Parity Fixture                                                        
+ H │                          Connection Type                                                       
+   │SAVED  1                   SQLite ▾                                                             
+   │▶ SQ Parity Fixture─────╮ Database File                                                         
+   ││                       │ [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   ││                       │                                                                       
+   ││                       │                                                  [ Test ] [ Connect ] 
+   ││                       │                                                                       
+   ││                       │ Save Connection                                                       
+   ││                       │ [Parity Fixture                                                     ] 
+   ││                       │  [  Save Passwords                                [ Remove ] [ Save ] 
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   │╰───────────────────────╯                                                                       
+   │RECENT  0                                                                                       
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -65,7 +65,7 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
- S │ Not connected                                                                                  
+ S │Not connected                                                                                   
                                                                                                     
 </pre></details>
       </section>
@@ -97,7 +97,7 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
-   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
    │                   ─────────────────────────────────────────────────────────────────────────────
    │                   ╭───────────────────────────────────────────────────────────────────────────╮
    │                   │    │ id  │ name               │ email                  │ created_at       │
@@ -165,7 +165,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
- S │                    50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                                      [ Refresh ]
+ S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                       [ Refresh ]
  Parity Fixture  sqlite                                                                    5 row(s) 
 </pre></details>
       </section>
@@ -232,12 +232,13 @@
  Q │[Filter          ]                                                                              
  H │ENTITIES┌──────────────────┐                                                                    
    │▾ TBL cu│ View Data        │* from customers                                                    
-   │    PK i│──────────────────│                                                                    
-   │     nam│ Copy Name        │                                                                    
-   │     ema│──────────────────│                                                                    
-   │     cre│ SQL: Select Top  │                                                                    
-   │▸ TBL or│──────────────────│                                                                    
-   │▸ VW rec│ Refresh          │                                                                    
+   │    PK i│ View Structure   │                                                                    
+   │     nam│──────────────────│                                                                    
+   │     ema│ Copy Name        │                                                                    
+   │     cre│──────────────────│                                                                    
+   │▸ TBL or│ SQL: Select Top  │                                                                    
+   │▸ VW rec│──────────────────│                                                                    
+   │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
    │                                                                                                
    │                                                                                                
@@ -246,8 +247,7 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
-   │                                                                                                
-   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
    │                   ─────────────────────────────────────────────────────────────────────────────
    │                   ╭───────────────────────────────────────────────────────────────────────────╮
    │                   │    │ id  │ name               │ email                  │ created_at       │
@@ -267,6 +267,56 @@
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
  Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Table structure</h2>
+        <p class="setup">The `orders` table&#39;s Structure tab, opened from the sidebar menu&#39;s View Structure, on its Columns pill.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="structure/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="structure/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ TABLES             Query #1●  orders×                                                      + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers                 [  Columns  │  Indexes  │  Relations  │  Triggers  ]            
+   │    PK id  integer  Loading...                                                                  
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+ S │                   [ Data ↗ ]                                                        [ Refresh ]
+ Parity Fixture  sqlite                                                                  Loading... 
 </pre></details>
       </section>
 </body>

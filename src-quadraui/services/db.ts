@@ -49,6 +49,68 @@ export interface ColumnInfo {
   primaryKey: boolean;
 }
 
+/** One column on a table's Structure view. */
+export interface StructureColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** The default as the driver reports it (an SQL expression), or `null` for none. */
+  defaultValue: string | null;
+  /** Driver-specific extras, such as MySQL's `auto_increment`; `null` for none. */
+  extra: string | null;
+  comment: string | null;
+  primaryKey: boolean;
+}
+
+/** One index on a table's Structure view. */
+export interface StructureIndex {
+  name: string;
+  unique: boolean;
+  primary: boolean;
+  /** Its columns in order, each followed by ` DESC` when descending, joined with `, `. */
+  columns: string;
+}
+
+/** One foreign key the table defines, on its Structure view. */
+export interface StructureRelation {
+  /** The constraint name; SQLite reports a per-table id instead. */
+  name: string;
+  /** The table's own column(s), joined with `, ` for a composite key. */
+  column: string;
+  fkSchema: string | null;
+  fkTable: string;
+  /** The referenced column(s), in the same order as `column`. */
+  fkColumn: string;
+  onUpdate: string | null;
+  onDelete: string | null;
+}
+
+/**
+ * One trigger on a table's Structure view. SQLite reports only its name and
+ * `CREATE TRIGGER` statement (`sql`); other drivers report the parts and no
+ * `sql`.
+ */
+export interface StructureTrigger {
+  name: string;
+  timing: string | null;
+  manipulation: string | null;
+  action: string | null;
+  condition: string | null;
+  sql: string | null;
+}
+
+/** Everything a table's Structure view shows. A view has columns only. */
+export interface TableStructure {
+  columns: StructureColumn[];
+  indexes: StructureIndex[];
+  relations: StructureRelation[];
+  triggers: StructureTrigger[];
+  /** The table's row count, or `null` for a view. */
+  rowCount: number | null;
+  /** The table's size on disk in bytes, or `null` when the driver doesn't report it. */
+  sizeBytes: number | null;
+}
+
 export interface OrderByClause {
   column: string;
   direction: "ASC" | "DESC";
@@ -92,6 +154,8 @@ export interface DbSession {
   listTables(): Promise<TableInfo[]>;
   /** Columns of `table`, in ordinal position order. */
   listColumns(table: string, schema?: string | null): Promise<ColumnInfo[]>;
+  /** What `table`'s Structure view shows: columns, and for a table also its indexes, foreign keys, triggers, row count and size. */
+  describeTable(table: string, schema: string | null, kind: TableInfo["kind"]): Promise<TableStructure>;
   /** One page of `table`'s rows. */
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   close(): Promise<void>;

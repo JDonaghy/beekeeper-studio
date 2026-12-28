@@ -51,14 +51,16 @@
 // `size: "content"` (its own natural height) so the sibling that should
 // grow gets the rest.
 
-import type { BuilderFilterRow, QueryResultSet, QueryTab, Tab as TabModel, TableTab } from "./types.ts";
+import type { BuilderFilterRow, QueryResultSet, QueryTab, StructurePill, Tab as TabModel, TableTab } from "./types.ts";
 import type { CellValue, ColumnInfo, FilterClause } from "../services/db.ts";
 
 const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
   require("@quadraui/node/app");
 const { cell } = require("./util.ts");
+const { buttonWidth, filterGap, filterRowHeight, numberedGrid, RESULT_ROW_HEIGHT_PX, resultCellPaddingX } = require("./grid.ts");
 const { TAB_ICONS } = require("./icons.ts");
+const { renderStructureTabContent } = require("./structure.ts");
 
 const NEW_TAB_ID = "tabs:new";
 
@@ -269,68 +271,6 @@ function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
   );
 }
 
-/**
- * Beekeeper's own result-grid row pitch
- * (`assets/styles/app/vendor/tabulator.scss`'s `$row-height`), carried over
- * verbatim so a pixel-backend render matches; `rowHeight` has no effect on
- * a terminal backend, where a row is always one cell (`TableOptions.
- * rowHeight`'s own doc).
- *
- * `cellPaddingX` is the opposite: its own doc says it's pixels on a pixel
- * backend but *whole cells* on a terminal, so the same number means two
- * very different things depending on backend. A pixel-sized value (e.g.
- * Beekeeper's own `$gutter-w` = `0.8rem` against a 16px root) is enormous
- * once read as terminal cells -- enough to make a `Table`'s computed
- * per-cell content width go non-positive and the whole grid (header and
- * body, every column, not just a cramped one) paint blank, confirmed down
- * to a bare, non-nested `Table` with no app code involved. So it's chosen
- * per surface: Beekeeper's own gutter (0.8rem, about 13 px, of which each
- * side gets half) on the desktop, and `1` on a terminal so a several-column
- * result stays legible in a narrow pane.
- */
-const RESULT_ROW_HEIGHT_PX = 30;
-
-function resultCellPaddingX(): number {
-  return getCurrentCtx()?.cellGrid() ?? true ? 1 : 6;
-}
-
-/**
- * Result columns as wide as their widest value, as Beekeeper's grid sizes
- * them, rather than an equal share of the pane. quadraui's own
- * `ColumnWidth::Content` measures only the header today
- * (JDonaghy/quadraui#3923), so the cells are measured here with the render
- * context and each column gets that as a fixed native width. The slack
- * covers the cell padding, and no column is narrower than a short number
- * needs: pixels on the desktop, cells on a terminal.
- * Outside a render (no context) the columns fall back to `Content`.
- */
-function contentWidths(titles: string[], rows: string[][]): unknown[] {
-  const ctx = getCurrentCtx();
-  if (!ctx) return titles.map(() => ({ Content: { min: 0, max: 480 } }));
-  const slack = ctx.cellGrid() ? 4 : 24;
-  const narrowest = ctx.cellGrid() ? 4 : 48;
-  return titles.map((title, col) => {
-    let widest = ctx.measureText(title)[0];
-    for (const row of rows) widest = Math.max(widest, ctx.measureText(row[col] ?? "")[0]);
-    return { Native: Math.max(narrowest, Math.ceil(widest) + slack) };
-  });
-}
-
-/**
- * A grid's columns and rows as Beekeeper lays them out: a right-aligned
- * row-number column first, numbered from `firstRow`, then every column
- * sized to its content. `lastRow` is the highest number the grid can show,
- * so the number column is wide enough for it before those rows load.
- */
-function numberedGrid(titles: string[], rows: CellValue[][], firstRow: number, lastRow: number) {
-  const allTitles = ["", ...titles];
-  const texts = rows.map((row, i) => [String(firstRow + i), ...row.map((v) => (v === null ? "NULL" : String(v)))]);
-  const widths = contentWidths(allTitles, [...texts, [String(lastRow)]]);
-  return {
-    columns: allTitles.map((title, i) => ({ title, width: widths[i], ...(i === 0 ? { align: "Right" } : {}) })),
-    rows: texts.map((row) => ({ cells: row.map(cell) })),
-  };
-}
 
 /** Orders null first, then numbers numerically, then everything else as text. */
 function compareCells(a: CellValue, b: CellValue): number {
@@ -465,6 +405,7 @@ function columnHeaderTitle(name: string, columnInfo: ColumnInfo[]): string {
 
 /** A table tab's own filter-bar/paging-footer handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
 interface TableTabHandlers {
+  onOpenStructure: () => Promise<void> | void;
   onRowsRequested: (start: number, count: number) => Promise<void> | void;
   onSort: (col: number, ascending: boolean) => Promise<void> | void;
   onFilterModeToggle: () => void;
@@ -484,15 +425,7 @@ interface TableTabHandlers {
   onContextMenu: (idx: number, position: { x: number; y: number }) => void;
 }
 
-/** A button just wide enough for `label`: `[ label ]` on a terminal, the label plus Beekeeper's button padding on the desktop. */
-function buttonWidth(label: string): number {
-  return getCurrentCtx()?.cellGrid() ?? true ? (label.length + 4) * 8 : label.length * 8 + 24;
-}
 
-/** A filter bar row's height: one line on a terminal, Beekeeper's 30 px control height on the desktop. */
-function filterRowHeight(): number {
-  return getCurrentCtx()?.cellGrid() ?? true ? 16 : 30;
-}
 
 /** The raw/builder toggle that leads the filter bar, as Beekeeper's `</>` button does. */
 function filterModeToggle(tab: TableTab, handlers: TableTabHandlers) {
@@ -577,10 +510,6 @@ function renderFilterRow(tab: TableTab, row: BuilderFilterRow, index: number, ha
   return Row(items, { size: filterRowHeight(), gap: filterGap() });
 }
 
-/** The space between the filter bar's controls: none on a terminal, where every cell counts. */
-function filterGap(): number {
-  return getCurrentCtx()?.cellGrid() ?? true ? 0 : 6;
-}
 
 /**
  * `RowFilterBuilder.vue`'s own filter bar, above the results grid: either
@@ -635,8 +564,16 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
   const atStart = tab.windowStart === 0;
   const atEnd = tab.rowCount !== null && windowEnd >= tab.rowCount;
   const compact = getCurrentCtx()?.cellGrid() ?? true;
+  const structureLabel = "Structure \u2197";
   return Row(
     [
+      Button(structureLabel, {
+        id: `${tab.id}:footer:structure`,
+        size: buttonWidth(structureLabel),
+        variant: "Ghost",
+        tooltip: "View Structure",
+        onClick: () => handlers.onOpenStructure(),
+      }),
       Select(
         PAGE_SIZE_CHOICES.map(String),
         {
@@ -721,6 +658,12 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onPagePrev: (tabId: string) => Promise<void> | void;
   onPageNext: (tabId: string) => Promise<void> | void;
   onRefresh: (tabId: string) => Promise<void> | void;
+  /** Opens (or reveals) the Structure tab for a table tab's table. */
+  onOpenStructure: (tabId: string) => Promise<void> | void;
+  onStructurePill: (tabId: string, pill: StructurePill) => void;
+  /** Opens (or reveals) the data tab for a Structure tab's table. */
+  onStructureOpenData: (tabId: string) => Promise<void> | void;
+  onStructureRefresh: (tabId: string) => Promise<void> | void;
   onClose: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onTabContextMenu: (index: number, position: { x: number; y: number }) => void;
@@ -730,6 +673,7 @@ interface TabsAreaHandlers extends QueryTabHandlers {
 /** Each tab's own icon, picked by `tab.kind`/`TableTab.entityKind` -- `ui/icons.ts`'s own `TAB_ICONS`, index-aligned onto `Tabs`'s own `tabs` array through each `Tab`'s own `icon`. */
 function tabIcon(tab: TabModel) {
   if (tab.kind === "query") return TAB_ICONS.query;
+  if (tab.kind === "structure") return TAB_ICONS["table-properties"];
   return TAB_ICONS[tab.entityKind];
 }
 
@@ -758,9 +702,16 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onPagePrev: () => handlers.onPagePrev(tab.id),
             onPageNext: () => handlers.onPageNext(tab.id),
             onRefresh: () => handlers.onRefresh(tab.id),
+            onOpenStructure: () => handlers.onOpenStructure(tab.id),
             onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
           })
-        : renderQueryTabContent(tab, handlers);
+        : tab.kind === "structure"
+          ? renderStructureTabContent(tab, {
+              onPillSelect: (pill: StructurePill) => handlers.onStructurePill(tab.id, pill),
+              onOpenData: () => handlers.onStructureOpenData(tab.id),
+              onRefresh: () => handlers.onStructureRefresh(tab.id),
+            })
+          : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id, closable: true, isDirty: tabIsDirty(tab), icon: tabIcon(tab) });
   });
   return Tabs(tabSpecs, {
