@@ -431,7 +431,12 @@ function renderQueryTabContent(tab: QueryTab, handlers: QueryTabHandlers) {
   const editorPane = Column(
     [
       CodeEditor(tab.doc, { id: `${tab.id}:editor`, size: "1fr" }),
-      Row([Text("", { size: "1fr" }), renderQueryToolbar(tab, handlers)], { size: toolbarRowHeight(), padding: { x: 8 } }),
+      // Desktop-only padding: on a terminal 8 px is one cell that nothing
+      // paints, so it shows the terminal's own background.
+      Row([Text("", { size: "1fr" }), renderQueryToolbar(tab, handlers)], {
+        size: toolbarRowHeight(),
+        padding: getCurrentCtx()?.cellGrid() ?? true ? undefined : { x: 8 },
+      }),
     ],
     { size: "EqualShare" },
   );

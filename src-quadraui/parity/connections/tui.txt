@@ -1,25 +1,25 @@
  File  Query  View                                                                                  
- D │                                                                                                
- Q │ [ + New Connection ]     Parity Fixture                                                        
- H │ [Filter               ]  Connection Type                                                       
-   │                           SQLite ▾                                                             
-   │ SAVED  1                 Database File                                                         
-   │ ▶ SQ Parity Fixture───╮  [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
-   │ │                     │                                                                        
-   │ │                     │                                                   [ Test ] [ Connect ] 
-   │ │                     │                                                                        
-   │ │                     │  Save Connection                                                       
-   │ │                     │  [Parity Fixture                                                     ] 
-   │ │                     │   [  Save Passwords                                [ Remove ] [ Save ] 
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ │                     │                                                                        
-   │ ╰─────────────────────╯                                                                        
-   │ RECENT  0                                                                                      
+ D │[ + New Connection ]                                                                            
+ Q │[Filter                 ] Parity Fixture                                                        
+ H │                          Connection Type                                                       
+   │SAVED  1                   SQLite ▾                                                             
+   │▶ SQ Parity Fixture─────╮ Database File                                                         
+   ││                       │ [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   ││                       │                                                                       
+   ││                       │                                                  [ Test ] [ Connect ] 
+   ││                       │                                                                       
+   ││                       │ Save Connection                                                       
+   ││                       │ [Parity Fixture                                                     ] 
+   ││                       │  [  Save Passwords                                [ Remove ] [ Save ] 
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   ││                       │                                                                       
+   │╰───────────────────────╯                                                                       
+   │RECENT  0                                                                                       
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -36,5 +36,5 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
- S │ Not connected                                                                                  
+ S │Not connected                                                                                   
                                                                                                     
