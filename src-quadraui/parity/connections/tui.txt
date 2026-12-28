@@ -1,5 +1,4 @@
  File  Query  View                                                                                  
-                                                                                                    
  D │                                                                                                
  Q │ [ + New Connection ]     Parity Fixture                                                        
  H │ [Filter               ]  Connection Type                                                       
@@ -21,6 +20,7 @@
    │ │                     │                                                                        
    │ ╰─────────────────────╯                                                                        
    │ RECENT  0                                                                                      
+   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                

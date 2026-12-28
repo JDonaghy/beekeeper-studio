@@ -332,6 +332,20 @@ function numberedGrid(titles: string[], rows: CellValue[][], firstRow: number, l
   };
 }
 
+/** Orders null first, then numbers numerically, then everything else as text. */
+function compareCells(a: CellValue, b: CellValue): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? -1 : 1;
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
+}
+
+/** Sorts a query result's rows in place by one of its columns, so a later row click or right-click indexes the rows as the grid shows them. */
+function sortResultRows(result: QueryResultSet, col: number, ascending: boolean): void {
+  const sign = ascending ? 1 : -1;
+  result.rows.sort((a, b) => sign * compareCells(a[col], b[col]));
+  result.sort = { col, ascending };
+}
+
 /** One statement's results `Table`, styled like Beekeeper's own result grid: a row-number column, columns sized to their content, striped rows, its row height and cell padding. */
 function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: number, handlers: QueryTabHandlers) {
   const grid = numberedGrid(result.columns.length ? result.columns : ["(no columns)"], result.rows, 1, result.rows.length);
@@ -342,6 +356,17 @@ function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: n
     striped: true,
     rowHeight: RESULT_ROW_HEIGHT_PX,
     cellPaddingX: resultCellPaddingX(),
+    // Column 0 is the row numbers, so the result's own columns sit one to
+    // the right of their `result.columns` index. Sorting is done here, on
+    // the rows already loaded, as Beekeeper's grid does for a query result.
+    sort: result.sort ? ([result.sort.col + 1, result.sort.ascending] as [number, boolean]) : undefined,
+    onSort: (col: number, ascending: boolean) => {
+      if (col > 0 && result.columns.length) sortResultRows(result, col - 1, ascending);
+    },
+    columnOverrides: result.columnOverrides,
+    onColumnResized: (_col: number, overrides: (number | null)[]) => {
+      result.columnOverrides = overrides;
+    },
     onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, resultIndex, idx, position),
   });
 }
@@ -663,6 +688,10 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
     sort: tab.sortCol !== null ? ([tab.sortCol + 1, tab.sortAscending] as [number, boolean]) : undefined,
     onRowsRequested: handlers.onRowsRequested,
     onSort: (col: number, ascending: boolean) => (col > 0 ? handlers.onSort(col - 1, ascending) : undefined),
+    columnOverrides: tab.columnOverrides,
+    onColumnResized: (_col: number, overrides: (number | null)[]) => {
+      tab.columnOverrides = overrides;
+    },
     onContextMenu: handlers.onContextMenu,
   });
   const filterBar = renderFilterBar(tab, handlers);
