@@ -124,6 +124,17 @@ test("the status bar shows the connection's name and driver", async () => {
   }
 });
 
+test("on a terminal the menu bar is one row, with the workspace right under it", async () => {
+  const { h } = await connected();
+  try {
+    const lines = h.screenLines();
+    assert.match(lines[0], /File\s+Query\s+View/);
+    assert.match(lines[1], /TABLES/);
+  } finally {
+    h.close();
+  }
+});
+
 test("tables from more than one schema are grouped under a schema header; a single schema stays flat", async () => {
   const multiSchemaDb = {
     async connect() {

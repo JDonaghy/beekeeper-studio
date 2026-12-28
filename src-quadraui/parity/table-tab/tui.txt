@@ -1,6 +1,5 @@
  File  Query  View                                                                                  
-                                                                                                    
- D │ TABLES            Query #1× customers×                                                       + 
+ D │ TABLES             Query #1●  customers×                                                   + 
  Q │[Filter          ]                                                                              
  H │ENTITIES  3                                                                                     
    │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
@@ -11,6 +10,7 @@
    │▸ TBL orders       │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
    │▸ VW recent_orders │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
    │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │

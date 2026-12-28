@@ -229,7 +229,7 @@ function renderSidebar(options: ConnectionsScreenOptions, m: Metrics) {
       sectionHeader(m, "RECENT", options.recent.length),
       Column([recent], { size: "1fr" }),
     ],
-    { size: m.sidebarWidth, padding: { x: 8, y: 8 } },
+    { size: m.sidebarWidth, padding: options.compact ? undefined : { x: 8, y: 8 } },
   );
 }
 
@@ -358,7 +358,7 @@ function renderConnectionsScreen(options: ConnectionsScreenOptions) {
     m.cardWidth === "1fr"
       ? Column([card], { size: "1fr" })
       : Column([spacer(), Row([spacer(), card, spacer()], { size: cardHeight }), spacer()], { size: "1fr" });
-  return Column([Row([renderSidebar(options, m), right]), Text(options.status, { id: "conn:status", padding: { x: 8 } })]);
+  return Column([Row([renderSidebar(options, m), right]), Text(options.status, { id: "conn:status", padding: options.compact ? undefined : { x: 8 } })]);
 }
 
 module.exports = { renderConnectionsScreen, blankForm, DRIVERS, ALL_DRIVER_TILES, isSupportedDriver };

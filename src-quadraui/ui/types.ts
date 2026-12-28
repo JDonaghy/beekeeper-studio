@@ -10,6 +10,10 @@ export interface QueryResultSet {
   columns: string[];
   rows: CellValue[][];
   rowCount: number;
+  /** The grid's sorted column, an index into `columns`, and its direction; unset in the order the query returned. `rows` is kept in this order. */
+  sort?: { col: number; ascending: boolean };
+  /** Column widths the user dragged, in the results `Table`'s `columnOverrides` shape (its row-number column first). */
+  columnOverrides?: (number | null)[];
 }
 
 /** One open query tab: its own editor session and its own last run's results. */
@@ -83,6 +87,8 @@ export interface TableTab {
   /** The sorted column's index into `columns`, or `null` for the driver's default order. */
   sortCol: number | null;
   sortAscending: boolean;
+  /** Column widths the user dragged, in the results `Table`'s `columnOverrides` shape (its row-number column first). */
+  columnOverrides?: (number | null)[];
   /** The row count last requested -- reused as the page size on a re-sort. */
   lastLimit: number;
   /**

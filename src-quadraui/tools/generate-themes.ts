@@ -227,6 +227,25 @@ function splitAlpha(hex8: string): [string, number] {
 }
 
 /**
+ * Composites a translucent 8-digit-hex colour over an opaque one and returns
+ * the opaque result. quadraui's painters use a theme colour's RGB as given
+ * and ignore its alpha, so a CSS overlay like `#ffffff1a` (a 10% white tint)
+ * would paint solid white. quadraui's own VS Code theme loader flattens the
+ * same way (`Color::try_from_hex_over(.., theme.background)`).
+ */
+function compositeOver(hex8: string, baseHex8: string): string {
+  const alpha = parseInt(hex8.slice(7, 9), 16) / 255;
+  if (alpha >= 1) return hex8;
+  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  let out = "#";
+  for (let i = 0; i < 3; i++) {
+    const mixed = Math.round(channel(hex8, i) * alpha + channel(baseHex8, i) * (1 - alpha));
+    out += mixed.toString(16).padStart(2, "0");
+  }
+  return `${out}ff`;
+}
+
+/**
  * quadraui `Theme` field -> Beekeeper CSS custom property it carries.
  *
  * Most of these are a direct semantic match (`foreground` <- `--text`,
@@ -373,6 +392,7 @@ function buildTheme(cssId: string, appearance: Appearance): Record<string, strin
   const merged: VarMap = new Map([...fallbackVars, ...semanticsVars, ...componentVars, ...generated, ...themeVars]);
 
   const theme: Record<string, string | number> = {};
+  const background = compositeOver(resolveVar(merged, THEME_FIELD_SOURCES.background, new Set()), "#000000ff");
   for (const [field, varName] of Object.entries(THEME_FIELD_SOURCES)) {
     const hex8 = resolveVar(merged, varName, new Set());
     const alphaField = ALPHA_SIBLINGS[field];
@@ -385,7 +405,7 @@ function buildTheme(cssId: string, appearance: Appearance): Record<string, strin
       theme[field] = `${opaque}ff`;
       theme[alphaField] = Number(alpha.toFixed(4));
     } else {
-      theme[field] = hex8;
+      theme[field] = compositeOver(hex8, background);
     }
   }
   return theme;

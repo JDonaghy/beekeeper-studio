@@ -1,6 +1,5 @@
  File  Query  View                                                                                  
-                                                                                                    
- D │ TABLES            Query #1×                                                                  + 
+ D │ TABLES             Query #1●                                                                + 
  Q │[Filter          ]                                                                              
  H │ENTITIES┌──────────────────┐                                                                    
    │▾ TBL cu│ View Data        │* from customers                                                    
@@ -18,7 +17,8 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
-   │                                                           [  Save  │  Run  ][  ▾ ][  Format  ] 
+   │                                                                                                
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
    │                   ─────────────────────────────────────────────────────────────────────────────
    │                   ╭───────────────────────────────────────────────────────────────────────────╮
    │                   │    │ id  │ name               │ email                  │ created_at       │
@@ -37,4 +37,4 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 

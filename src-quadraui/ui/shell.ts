@@ -21,6 +21,11 @@ function shellConfig() {
   return {
     title: "Beekeeper (quadraui)",
     has_title_bar: true,
+    // One line height: on a terminal that is one row, where quadraui's
+    // default of 1.5 rounds up to two and leaves a blank row under the
+    // menu bar. The desktop's title bar keeps its 35 px minimum, which is
+    // taller than either.
+    title_bar_height_lh: 1,
     has_status_bar: true,
     // In line heights: about 320 px on the desktop, Beekeeper's own
     // sidebar width, and 18 columns on a terminal -- room for a table name
