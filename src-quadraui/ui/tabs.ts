@@ -58,6 +58,7 @@ const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
   require("@quadraui/node/app");
 const { cell } = require("./util.ts");
+const { TAB_ICONS } = require("./icons.ts");
 
 const NEW_TAB_ID = "tabs:new";
 
@@ -127,17 +128,19 @@ function createQueryTab(id: string, title: string, text = ""): QueryTab {
     activeResultIndex: 0,
     queryMs: null,
     error: null,
+    savedText: text,
   };
 }
 
 /** A fresh table tab: no rows loaded yet -- the caller fetches the first page right after creating it. */
-function createTableTab(id: string, tableName: string, schema: string | null): TableTab {
+function createTableTab(id: string, tableName: string, schema: string | null, entityKind: "table" | "view" = "table"): TableTab {
   return {
     kind: "table",
     id,
     title: tableName,
     tableName,
     schema,
+    entityKind,
     columns: [],
     columnInfo: [],
     rows: [],
@@ -182,6 +185,24 @@ function resultContextMenuItems() {
   return [
     { id: "result-ctx:copy-value", label: cell("Copy Value") },
     { id: "result-ctx:copy-row", label: cell("Copy Row") },
+  ];
+}
+
+/**
+ * The tab strip's own right-click menu -- `CoreTabHeader.vue`'s own
+ * `contextOptions`, trimmed to the five items this issue scopes (real
+ * Beekeeper's own menu also has "Copy Entity Name", out of scope here).
+ * Fixed ids, same reasoning as `resultContextMenuItems`/`ui/sidebar.ts`'s
+ * own table context menu -- `main.ts`'s own `_onTabContextMenu`/
+ * `_onTabContextPick` stash which tab the menu opened on.
+ */
+function tabContextMenuItems() {
+  return [
+    { id: "tab-ctx:close", label: cell("Close") },
+    { id: "tab-ctx:close-others", label: cell("Close Others") },
+    { id: "tab-ctx:close-all", label: cell("Close All") },
+    { id: "tab-ctx:close-to-right", label: cell("Close Tabs to Right") },
+    { id: "tab-ctx:duplicate", label: cell("Duplicate") },
   ];
 }
 
@@ -666,6 +687,21 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onPagePrev: (tabId: string) => Promise<void> | void;
   onPageNext: (tabId: string) => Promise<void> | void;
   onRefresh: (tabId: string) => Promise<void> | void;
+  onClose: (index: number) => void;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  onTabContextMenu: (index: number, position: { x: number; y: number }) => void;
+  onMiddleClick: (index: number) => void;
+}
+
+/** Each tab's own icon, picked by `tab.kind`/`TableTab.entityKind` -- `ui/icons.ts`'s own `TAB_ICONS`, index-aligned onto `Tabs`'s own `tabs` array through each `Tab`'s own `icon`. */
+function tabIcon(tab: TabModel) {
+  if (tab.kind === "query") return TAB_ICONS.query;
+  return TAB_ICONS[tab.entityKind];
+}
+
+/** Whether `tab`'s own unsaved-changes marker (`TabOptions.isDirty`) should paint -- a query tab whose editor text no longer matches `savedText` (see that field's own doc); a table tab is never dirty, there's nothing in it the user edits. */
+function tabIsDirty(tab: TabModel): boolean {
+  return tab.kind === "query" && tab.doc.getText() !== tab.savedText;
 }
 
 function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers) {
@@ -691,12 +727,16 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
           })
         : renderQueryTabContent(tab, handlers);
-    return Tab(content, { title: tab.title, id: tab.id });
+    return Tab(content, { title: tab.title, id: tab.id, closable: true, isDirty: tabIsDirty(tab), icon: tabIcon(tab) });
   });
   return Tabs(tabSpecs, {
     id: "tabs",
     activeIndex,
     onActivate: handlers.onActivate,
+    onClose: handlers.onClose,
+    onReorder: handlers.onReorder,
+    onContextMenu: handlers.onTabContextMenu,
+    onMiddleClick: handlers.onMiddleClick,
     rightSegments: [{ id: NEW_TAB_ID, text: " + ", width_cells: 3 }],
     onButtonClick: (id: string) => {
       if (id === NEW_TAB_ID) handlers.onNewTab();
@@ -705,4 +745,13 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
   });
 }
 
-module.exports = { createQueryTab, createTableTab, emptyFilterRow, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems };
+module.exports = {
+  createQueryTab,
+  createTableTab,
+  emptyFilterRow,
+  FILTER_OPERATORS,
+  renderTabsArea,
+  resultContextMenuItems,
+  runMenuItems,
+  tabContextMenuItems,
+};

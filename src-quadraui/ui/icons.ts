@@ -85,6 +85,7 @@ export const ROUTINE_TYPE_ICONS = {
 export const TAB_ICONS = {
   query: { codicon: "file-code", fallback: "QRY" },
   table: { codicon: "table", fallback: "TBL" },
+  view: { codicon: "layout", fallback: "VW" },
   "table-properties": { codicon: "gear", fallback: "PROP" },
   import: { codicon: "arrow-down", fallback: "IMP" },
   export: { codicon: "arrow-up", fallback: "EXP" },
