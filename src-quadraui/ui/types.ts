@@ -3,7 +3,7 @@
 // Document, ...) are required where they're used instead.
 
 import type { Document } from "@quadraui/node/app";
-import type { CellValue, ColumnInfo } from "../services/db.ts";
+import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
 
 /** One statement's worth of a query tab's last run -- `QueryTab.results` holds one per statement a multi-statement script produced. */
 export interface QueryResultSet {
@@ -129,4 +129,22 @@ export interface TableTab {
   loadSeq: number;
 }
 
-export type Tab = QueryTab | TableTab;
+/** Which grid a Structure tab shows: Beekeeper's pills, in its order. */
+export type StructurePill = "columns" | "indexes" | "relations" | "triggers";
+
+/** A table's Structure tab: its columns and, for a table, its indexes, foreign keys and triggers. Read-only. */
+export interface StructureTab {
+  kind: "structure";
+  id: string;
+  title: string;
+  tableName: string;
+  schema: string | null;
+  entityKind: "table" | "view";
+  /** `null` until `DbSession.describeTable` answers. */
+  structure: TableStructure | null;
+  /** The error `describeTable` rejected with, or `null`. */
+  error: string | null;
+  activePill: StructurePill;
+}
+
+export type Tab = QueryTab | TableTab | StructureTab;

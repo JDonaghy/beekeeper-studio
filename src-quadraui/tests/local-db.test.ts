@@ -215,3 +215,39 @@ test("selectTop treats an empty filter the same as no filter at all", async () =
     assert.equal(emptyRaw.totalRows, 3);
   });
 });
+
+test("describeTable reports columns, indexes, foreign keys, triggers and the row count", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-structure-"));
+  const dbPath = path.join(dir, "fixture.sqlite");
+  fs.copyFileSync(path.join(__dirname, "..", "test-data", "parity", "fixture.sqlite"), dbPath);
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  try {
+    const orders = await session.describeTable("orders", null, "table");
+    assert.deepEqual(JSON.parse(JSON.stringify(orders)), orders);
+    assert.deepEqual(
+      orders.columns.map((c: { name: string; primaryKey: boolean; nullable: boolean }) => [c.name, c.primaryKey, c.nullable]),
+      [["id", true, true], ["customer_id", false, false], ["total_cents", false, false], ["status", false, false]],
+    );
+    const index = orders.indexes.find((i: { name: string }) => i.name === "orders_customer_status");
+    assert.deepEqual(index, { name: "orders_customer_status", unique: false, primary: false, columns: "customer_id, status DESC" });
+    assert.equal(orders.relations.length, 1);
+    assert.equal(orders.relations[0].column, "customer_id");
+    assert.equal(orders.relations[0].fkTable, "customers");
+    assert.equal(orders.relations[0].fkColumn, "id");
+    assert.equal(orders.triggers.length, 1);
+    assert.equal(orders.triggers[0].name, "orders_status_check");
+    assert.match(orders.triggers[0].sql, /^CREATE TRIGGER orders_status_check/i);
+    assert.ok(orders.rowCount! > 0);
+    assert.equal(orders.sizeBytes, null);
+
+    const customers = await session.describeTable("customers", null, "table");
+    assert.ok(customers.indexes.some((i: { name: string; unique: boolean }) => i.name === "customers_email" && i.unique));
+
+    const view = await session.describeTable("recent_orders", null, "view");
+    assert.deepEqual(view.columns.map((c: { name: string }) => c.name), ["order_id", "customer_name", "total_cents", "status"]);
+    assert.deepEqual([view.indexes, view.relations, view.triggers, view.rowCount], [[], [], [], null]);
+  } finally {
+    await session.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

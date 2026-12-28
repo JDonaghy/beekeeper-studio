@@ -34,6 +34,16 @@ db.exec(`
     status text not null
   );
 
+  create unique index customers_email on customers(email);
+  create index orders_customer_status on orders(customer_id, status desc);
+
+  create trigger orders_status_check
+    before update of status on orders
+    when new.status not in ('pending', 'shipped', 'delivered')
+    begin
+      select raise(abort, 'unknown order status');
+    end;
+
   create view recent_orders as
     select orders.id as order_id, customers.name as customer_name, orders.total_cents, orders.status
     from orders

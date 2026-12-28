@@ -87,5 +87,18 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     await settle(bq, h);
     return;
   }
+  if (screen === "structure") {
+    h.rightClickText("TBL orders");
+    await settle(bq, h);
+    h.clickText("View Structure");
+    await settle(bq, h);
+    // The fetch a context-menu pick starts isn't one `drain` waits for:
+    // the pick arrives through `onEvent`, whose return value only says
+    // whether it was claimed. The live app repaints on its next tick.
+    const tab = bq.tabs[bq.activeTabIndex] as { structure?: unknown; error?: unknown };
+    for (let i = 0; i < 100 && !tab.structure && !tab.error; i++) await new Promise((r) => setTimeout(r, 50));
+    h.refresh();
+    return;
+  }
   throw new Error(`No scene for screen "${screen}"`);
 }

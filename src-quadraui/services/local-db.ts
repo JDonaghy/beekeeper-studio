@@ -13,7 +13,9 @@ import type {
   FilterClause,
   QueryResult,
   SelectTopOptions,
+  StructureColumn,
   TableInfo,
+  TableStructure,
 } from "./db.ts";
 
 require("../studio-runtime.ts");
@@ -127,7 +129,25 @@ function toQueryResult(result: DriverResult): QueryResult {
 interface SchemaClient {
   listTables(filter: null): Promise<{ name: string; schema?: string }[]>;
   listViews(filter: null): Promise<{ name: string; schema?: string }[]>;
-  listTableColumns(table: string, schema?: string): Promise<{ columnName: string; dataType: string; nullable: boolean }[]>;
+  listTableColumns(
+    table: string,
+    schema?: string,
+  ): Promise<{ columnName: string; dataType: string; nullable: boolean; defaultValue?: unknown; extra?: unknown; comment?: unknown }[]>;
+  /** Indexes, foreign keys, triggers and (on drivers that report it) size of a table -- `BasicDatabaseClient.getTableProperties`. */
+  getTableProperties(table: string, schema?: string): Promise<{
+    size?: number;
+    indexes: { name: string; unique: boolean; primary: boolean; columns: { name: string; order?: unknown }[] }[];
+    relations: {
+      constraintName?: string;
+      fromColumn: string | string[];
+      toSchema?: string;
+      toTable: string;
+      toColumn: string | string[];
+      onUpdate?: string;
+      onDelete?: string;
+    }[];
+    triggers: Record<string, unknown>[];
+  } | null>;
   getPrimaryKeys(table: string, schema?: string): Promise<{ columnName: string }[]>;
   getTableLength(table: string, schema?: string): Promise<number>;
   selectTop(
@@ -164,6 +184,73 @@ async function listColumns(client: SchemaClient, table: string, schema?: string 
     nullable: toCell(c.nullable) as boolean,
     primaryKey: pkNames.has(c.columnName),
   }));
+}
+
+/** `toCell`, then `null` for an empty string as well as a missing value. */
+function optionalText(value: unknown): string | null {
+  const cell = toCell(value ?? null);
+  return cell === null || cell === "" ? null : String(cell);
+}
+
+function joinColumns(value: string | string[]): string {
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+/**
+ * `DbSession.describeTable`. SQLite's `getTableProperties` reports the row
+ * count as `size`, so a size in bytes is only taken from other drivers.
+ */
+async function describeTable(
+  client: SchemaClient,
+  reportsSize: boolean,
+  table: string,
+  schema: string | null,
+  kind: TableInfo["kind"],
+): Promise<TableStructure> {
+  const s = schema ?? undefined;
+  const [columns, primaryKeys] = await Promise.all([client.listTableColumns(table, s), client.getPrimaryKeys(table, s)]);
+  const pkNames = new Set(primaryKeys.map((pk) => pk.columnName));
+  const structureColumns: StructureColumn[] = columns.map((c) => ({
+    name: toCell(c.columnName) as string,
+    dataType: toCell(c.dataType) as string,
+    nullable: Boolean(toCell(c.nullable)),
+    defaultValue: optionalText(c.defaultValue),
+    extra: optionalText(c.extra),
+    comment: optionalText(c.comment),
+    primaryKey: pkNames.has(c.columnName),
+  }));
+  if (kind === "view") {
+    return { columns: structureColumns, indexes: [], relations: [], triggers: [], rowCount: null, sizeBytes: null };
+  }
+  const [properties, rowCount] = await Promise.all([client.getTableProperties(table, s), client.getTableLength(table, s)]);
+  return {
+    columns: structureColumns,
+    indexes: (properties?.indexes ?? []).map((i) => ({
+      name: String(toCell(i.name)),
+      unique: Boolean(i.unique),
+      primary: Boolean(i.primary),
+      columns: i.columns.map((c) => `${c.name}${c.order === "DESC" ? " DESC" : ""}`).join(", "),
+    })),
+    relations: (properties?.relations ?? []).map((r) => ({
+      name: optionalText(r.constraintName) ?? "",
+      column: joinColumns(r.fromColumn),
+      fkSchema: optionalText(r.toSchema),
+      fkTable: r.toTable,
+      fkColumn: joinColumns(r.toColumn),
+      onUpdate: optionalText(r.onUpdate),
+      onDelete: optionalText(r.onDelete),
+    })),
+    triggers: (properties?.triggers ?? []).map((t) => ({
+      name: String(toCell(t.name ?? "")),
+      timing: optionalText(t.timing),
+      manipulation: optionalText(t.manipulation),
+      action: optionalText(t.action),
+      condition: optionalText(t.condition),
+      sql: optionalText(t.sql),
+    })),
+    rowCount: Number(rowCount),
+    sizeBytes: reportsSize && typeof properties?.size === "number" ? properties.size : null,
+  };
 }
 
 /**
@@ -243,6 +330,8 @@ function createLocalDbService(): DbService {
         },
         listTables: () => listTables(client),
         listColumns: (table: string, schema?: string | null) => listColumns(client, table, schema),
+        describeTable: (table: string, schema: string | null, kind: TableInfo["kind"]) =>
+          describeTable(client, spec.client !== "sqlite", table, schema, kind),
         selectTop: (table: string, options: SelectTopOptions) => selectTop(client, table, options),
         close: () => client.disconnect(),
       };
