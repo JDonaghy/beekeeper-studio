@@ -33,7 +33,7 @@ import type { ColumnInfo, TableInfo } from "../services/db.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
 const { Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
-const { cell } = require("./util.ts");
+const { cell, HEADING_PT } = require("./util.ts");
 
 export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
 
@@ -185,6 +185,7 @@ function renderSidebar(options: SidebarOptions) {
   const header = TextDisplay([{ spans: [{ text: "ENTITIES", bold: true }, { text: `  ${shown}` }] }], {
     id: "sidebar:entities",
     size: options.compact ? 16 : 26,
+    style: options.compact ? undefined : { font_size: HEADING_PT.section },
   });
   return Column([filter, header, tree], { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
 }

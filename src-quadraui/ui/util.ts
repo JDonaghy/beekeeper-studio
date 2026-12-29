@@ -1,7 +1,8 @@
 // Small pieces every ui/*.ts module reuses: the `StyledText` wrapper every
 // `Tree`/`Table` leaf wants for one plain-text cell, and the two colours
 // `StatusBar` segments require (it has no optional fg/bg, unlike
-// `StyledSpan`), and the sidebar's "time ago" wording.
+// `StyledSpan`), the desktop heading sizes, and the sidebar's "time ago"
+// wording.
 
 /** Wraps plain text as the one-span `StyledText` every `Tree`/`Table` cell wants. */
 function cell(text: string) {
@@ -12,6 +13,17 @@ function cell(text: string) {
 const STATUS_FG = { r: 220, g: 220, b: 220, a: 255 };
 /** Transparent background for a `StatusBar` segment -- blends with the bar's own chrome. */
 const STATUS_BG = { r: 0, g: 0, b: 0, a: 0 };
+
+/**
+ * Desktop heading sizes in points: Beekeeper's own headings as a share of
+ * its 14 px body text, applied to quadraui's body size of about 12 pt. The
+ * connection card's title is 1.25x (`.card-title`), the Save Connection
+ * heading 1.2x, and the sidebar's section labels (SAVED, RECENT, ENTITIES)
+ * 0.8x. A terminal has one font size, so none of these apply there. Kept
+ * below 16 pt: from there quadraui's TextDisplay asks for a taller row
+ * than it measures, and a vertically centred line paints nothing.
+ */
+const HEADING_PT = { title: 15, subheading: 14, section: 10 } as const;
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -41,4 +53,4 @@ function timeAgo(then: number, now: number): string {
   return ago(Math.max(1, Math.round(s / YEAR)), "year");
 }
 
-module.exports = { cell, STATUS_FG, STATUS_BG, timeAgo };
+module.exports = { HEADING_PT, cell, STATUS_FG, STATUS_BG, timeAgo };

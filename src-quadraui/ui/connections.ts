@@ -8,7 +8,7 @@ import type { ConnectionSummary } from "../services/connection-store.ts";
 import { connectionTypeIcon } from "./icons.ts";
 
 const { Button, Checkbox, Column, Form, List, NumberField, PasswordField, Row, Select, Text, TextDisplay, TextField, TextInputField, ToggleField } = require("@quadraui/node/app");
-const { cell } = require("./util.ts");
+const { cell, HEADING_PT } = require("./util.ts");
 
 /** Drivers the form actually switches between -- the same set `db.ts`'s `ConnectionSpec` supports. `ALL_DRIVER_TILES` below lists every driver the dropdown shows; picking one missing from here is refused. */
 export const DRIVERS = ["sqlite", "postgresql"] as const;
@@ -131,6 +131,10 @@ interface Metrics {
   field: number;
   label: number;
   heading: number;
+  /** Point sizes for the card title, the Save Connection heading and the sidebar's section labels; unset on a terminal, which has one font size. */
+  titleFont?: number;
+  subheadingFont?: number;
+  sectionFont?: number;
   formField: number;
   /** Vertical gaps, smallest to largest. */
   gapS: number;
@@ -146,6 +150,9 @@ const DESKTOP: Metrics = {
   field: 30,
   label: 22,
   heading: 28,
+  titleFont: HEADING_PT.title,
+  subheadingFont: HEADING_PT.subheading,
+  sectionFont: HEADING_PT.section,
   formField: 52,
   gapS: 6,
   gapM: 10,
@@ -170,7 +177,7 @@ const spacer = () => Text("", { size: "1fr" });
 
 /** `SAVED 1`-style section header: bold caps title and its count. */
 function sectionHeader(m: Metrics, title: string, count: number) {
-  return TextDisplay([{ spans: [{ text: title, bold: true }, { text: `  ${count}` }] }], { size: m.label });
+  return TextDisplay([{ spans: [{ text: title, bold: true }, { text: `  ${count}` }] }], { size: m.label, style: fontSize(m.sectionFont) });
 }
 
 /**
@@ -242,8 +249,11 @@ function renderSidebar(options: ConnectionsScreenOptions, m: Metrics) {
 type CardRow = [node: unknown, height: number];
 
 const label = (m: Metrics, text: string): CardRow => [Text(text, { size: m.label, valign: "Center" }), m.label];
-const heading = (m: Metrics, text: string): CardRow => [
-  TextDisplay([{ spans: [{ text, bold: true }] }], { size: m.heading, valign: "Center" }),
+/** A `style` that sets only the point size, or none when there is no size to set. */
+const fontSize = (pt: number | undefined) => (pt === undefined ? undefined : { font_size: pt });
+
+const heading = (m: Metrics, text: string, pt: number | undefined): CardRow => [
+  TextDisplay([{ spans: [{ text, bold: true }] }], { size: m.heading, valign: "Center", style: fontSize(pt) }),
   m.heading,
 ];
 const gap = (height: number): CardRow => [Text("", { size: height }), height];
@@ -308,7 +318,7 @@ function renderCard(options: ConnectionsScreenOptions, m: Metrics): CardRow {
 
   const rows: CardRow[] = [
     gap(m.gapL),
-    heading(m, title),
+    heading(m, title, m.titleFont),
     gap(m.gapS),
     label(m, "Connection Type"),
     [
@@ -333,7 +343,7 @@ function renderCard(options: ConnectionsScreenOptions, m: Metrics): CardRow {
       m.button,
     ],
     gap(m.gapL),
-    heading(m, "Save Connection"),
+    heading(m, "Save Connection", m.subheadingFont),
     [
       TextField(options.form.name, {
         id: "conn:name",
