@@ -82,7 +82,9 @@ test("switching panels from the activity bar shows each panel's own sidebar body
     clickActivityIcon(h, "H");
     h.refresh();
     assert.equal(bq.activePanel, PANEL_HISTORY);
-    h.assertText("No Query History");
+    // "No recent queries" wraps after "No recent" in the 18-column sidebar:
+    // quadraui's `Text` keeps two cells free for its wrap marker.
+    h.assertText("No recent");
     h.assertNotText("No Saved Queries");
 
     clickActivityIcon(h, "D");

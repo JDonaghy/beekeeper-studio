@@ -131,6 +131,7 @@ function createQueryTab(id: string, title: string, text = ""): QueryTab {
     queryMs: null,
     error: null,
     savedText: text,
+    savedQueryId: null,
   };
 }
 

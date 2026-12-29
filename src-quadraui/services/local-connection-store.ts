@@ -166,11 +166,19 @@ export async function resolveDefaultDbPath(): Promise<string> {
   return platformInfo.appDbPath;
 }
 
+/**
+ * Opens (or reuses) the one appdb at `dbPath`, defaulting to the real
+ * per-user one (`resolveDefaultDbPath`). Every local store calls this
+ * before touching a model, so they all share one database.
+ */
+export async function openAppDb(dbPath?: string): Promise<void> {
+  await ensureAppDb(dbPath ?? (await resolveDefaultDbPath()));
+}
+
 /** `dbPath` defaults to the real per-user app db (`resolveDefaultDbPath`); tests pass a temp file or `:memory:`. */
 export function createLocalConnectionStore(dbPath?: string): ConnectionStore {
   async function model() {
-    const resolvedPath = dbPath ?? (await resolveDefaultDbPath());
-    await ensureAppDb(resolvedPath);
+    await openAppDb(dbPath);
     return (await import("@/common/appdb/models/saved_connection")).SavedConnection;
   }
 

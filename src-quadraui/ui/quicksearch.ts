@@ -1,9 +1,7 @@
 // Quick Search (Ctrl+P): `components/quicksearch/QuickSearch.vue`'s own
 // find-and-open overlay, trimmed to what this tier's schema browser
 // actually has -- tables and views, the same source `ui/sidebar.ts`'s own
-// tree lists (no saved-query store yet, see `ui/sidebar.ts`'s own "No
-// saved queries yet" placeholder, so there's nothing of that kind to
-// search here either).
+// tree lists. Beekeeper's also finds saved queries; this one doesn't yet.
 //
 // Built on `@quadraui/node`'s `Palette`, the same widget `@quadraui/node/
 // examples/db_client_app.ts`'s own Ctrl+K palette uses (see that

@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -66,6 +66,20 @@ export const SCREENS: ScreenDef[] = [
     id: "structure",
     title: "Table structure",
     setup: "The `orders` table's Structure tab, opened from the sidebar menu's View Structure, on its Columns pill.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "saved-queries",
+    title: "Saved Queries panel",
+    setup: "The workspace query saved with Ctrl+S as `Customer list`, and the activity bar's Saved Queries panel open.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "history",
+    title: "Run History panel",
+    setup: "After the saved-queries screen, the activity bar's Run History panel open, showing the one run of `select * from customers`.",
     quadraui: true,
     electron: true,
   },

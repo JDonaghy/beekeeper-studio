@@ -32,7 +32,7 @@
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
-const { Column, Text, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
+const { Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
 const { cell } = require("./util.ts");
 
 export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
@@ -189,9 +189,4 @@ function renderSidebar(options: SidebarOptions) {
   return Column([filter, header, tree], { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
 }
 
-/** The Saved Queries/Run History panels until those features exist -- an honest "nothing here yet" rather than a fake list. */
-function renderEmptyPanel(message: string) {
-  return Column([Text(` ${message}`)]);
-}
-
-module.exports = { renderSidebar, renderEmptyPanel, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS };
+module.exports = { renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS };

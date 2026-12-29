@@ -165,6 +165,25 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await sleep(1000);
     await page.mouse.move(800, 300);
     await shoot("structure");
+
+    // Saved Queries and Run History: the workspace query saved as
+    // "Customer list", then each activity-bar panel opened in turn.
+    await page.locator(".tab-title", { hasText: "Query #1" }).first().click();
+    await page.locator("#tab-0").getByRole("textbox").click();
+    await page.keyboard.press("Control+s");
+    await page.locator('input[name="title"]').waitFor({ timeout: 5000 });
+    await page.keyboard.type("Customer list");
+    await page.keyboard.press("Enter");
+    await page.getByText("Query Saved").waitFor({ timeout: 10000 });
+    await page.getByText("Query Saved").waitFor({ state: "hidden", timeout: 15000 });
+    await page.locator('a.nav-item[title="Saved Queries"]').click();
+    await page.locator(".sidebar-favorites").getByText("Customer list").waitFor({ timeout: 5000 });
+    await page.mouse.move(800, 300);
+    await shoot("saved-queries");
+    await page.locator('a.nav-item[title="Run History"]').click();
+    await page.locator(".sidebar-history").getByText("select * from customers").waitFor({ timeout: 5000 });
+    await page.mouse.move(800, 300);
+    await shoot("history");
   } finally {
     try {
       await browser?.close();

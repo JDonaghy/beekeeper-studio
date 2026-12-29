@@ -2,7 +2,8 @@
 // connection screen (saved connections, a per-driver form) up front, then
 // -- once a connection succeeds -- the shell's own chrome takes over:
 // an activity bar (`ui/shell.ts`'s panels -- Tables, Saved Queries, Run
-// History, Settings), a sidebar body per panel (`ui/sidebar.ts`), a main
+// History, Settings), a sidebar body per panel (`ui/sidebar.ts` for the
+// tables, `ui/query-panels.ts` for saved queries and run history), a main
 // area of query tabs (`ui/tabs.ts`: a toolbar -- Save, Run with a "Run
 // current"/"Run selection" dropdown, Format -- over a SQL CodeEditor, over
 // a results area with one result per statement, Ctrl+Enter or Run to
@@ -20,8 +21,11 @@
 //   `App.confirm`) offers Reconnect/Disconnect instead of a toast when a
 //   query fails because the driver's own connection dropped
 //   (`isConnectionLostError`) -- that needs a decision, not just a notice;
+// - a dialog asks for a query's name the first time it is saved
+//   (`_askName`, built on `App.showDialog`);
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`), on a results
+//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`), on a saved query
+//   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row,
 //   `_onResultContextMenu`), and on a tab strip entry (Close/Close
 //   Others/Close All/Close Tabs to Right/Duplicate, `_onTabContextMenu`)
@@ -36,16 +40,20 @@
 // Beekeeper's own default theme.
 //
 // The UI reaches the database only through a `DbService`
-// (`services/db.ts`) and saved connections only through a
-// `ConnectionStore` (`services/connection-store.ts`). `node main.ts` uses
-// the in-process implementations over the studio's real `SqliteClient`/
-// `SavedConnection` (`services/local-db.ts`, `services/local-connection-
-// store.ts`); tests and a future remote build pass their own.
+// (`services/db.ts`), saved connections only through a `ConnectionStore`
+// (`services/connection-store.ts`), and saved queries and run history only
+// through a `QueryStore` (`services/query-store.ts`). `node main.ts` uses
+// the in-process implementations over the studio's real `SqliteClient`
+// and app database models (`services/local-db.ts`, `services/local-
+// connection-store.ts`, `services/local-query-store.ts`); tests and a
+// future remote build pass their own.
 //
 //     tsx main.ts [--tui|--native]
 
 import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
+import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
+import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
 import type { QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
@@ -57,9 +65,10 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { keyInfo, keyName, ShellApp, Text } = require("@quadraui/node/app");
+const { Component, keyInfo, keyName, ShellApp, Text, TextField } = require("@quadraui/node/app");
 const { getCurrentCtx } = require("@quadraui/node");
-const { renderEmptyPanel, renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
+const { renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
+const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems, tabContextMenuItems } = require("./ui/tabs.ts");
@@ -118,7 +127,27 @@ function isConnectionLostError(message: string): boolean {
 type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
   | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number }
-  | { kind: "tab"; index: number };
+  | { kind: "tab"; index: number }
+  | { kind: "saved-query"; id: number }
+  | { kind: "history"; id: number };
+
+/**
+ * `App.showDialog` walks its content again on every render, but only calls
+ * a `Component`'s `view()` again, never a plain builder. Wrapping the
+ * builder in one keeps a dialog's fields in step with the state they edit.
+ */
+class DialogView extends Component {
+  private readonly build: () => unknown;
+
+  constructor(build: () => unknown) {
+    super();
+    this.build = build;
+  }
+
+  view() {
+    return this.build();
+  }
+}
 
 class BeekeeperQuadraui {
   app: InstanceType<typeof ShellApp>;
@@ -132,6 +161,7 @@ class BeekeeperQuadraui {
 
   db: DbService;
   connectionStore: ConnectionStore;
+  queryStore: QueryStore;
   session: DbSession | null = null;
   /** The live session's own `ConnectionSpec`, set by `_onConnectClick` on success -- what `_reconnect` (the lost-connection dialog's own Reconnect) opens a fresh session against. `null` before the first successful connect. */
   private _connectionSpec: ConnectionSpec | null = null;
@@ -153,6 +183,16 @@ class BeekeeperQuadraui {
   columnsByTable: ColumnsByTable = new Map();
   /** Narrows the tables panel's tree to names containing this (case-insensitive) -- `ui/sidebar.ts`'s own filter box. */
   sidebarFilter = "";
+  /** The open connection's saved id, or `null` when it isn't a saved connection: run history is kept per saved connection, so an unsaved one records none, as in Beekeeper. */
+  connectionId: number | null = null;
+  /** The Saved Queries panel's rows; loaded on connect and after every change. */
+  savedQueries: Loadable<SavedQuery> = { state: "loading" };
+  /** The Saved Queries panel's filter text. */
+  savedFilter = "";
+  /** The Run History panel's rows, every connection's; `ui/query-panels.ts` narrows them to the open one unless `historyShowAll`. */
+  history: Loadable<HistoryEntry> = { state: "loading" };
+  historyShowAll = false;
+
   /** Which activity-bar panel (`ui/shell.ts`'s `PANEL_TABLES`/`PANEL_QUERIES`/`PANEL_HISTORY`) the sidebar is currently showing. */
   activePanel: string = PANEL_TABLES;
   /** The View > Toggle Sidebar menu's own flag -- `_sidebarView` also hides the dock outright on the connection screen, regardless of this. */
@@ -182,9 +222,18 @@ class BeekeeperQuadraui {
   // menu bar, sidebar/tabs and status bar stacked at once -- too short and
   // the engine's own layout squeezes rows into each other, so a click at a
   // button's reported position lands on the pane behind it instead.
-  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore) {
+  // `queryStore` defaults to the real app database only when the
+  // connection store does too. A caller that injects its own connection
+  // store (every test does) gets an in-memory query store unless it passes
+  // one, so a headless run never writes queries into the user's own app db.
+  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore, queryStore?: QueryStore) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
+    this.queryStore =
+      queryStore ??
+      (connectionStore
+        ? require("./services/memory-query-store.ts").createMemoryQueryStore()
+        : require("./services/local-query-store.ts").createLocalQueryStore());
     this.app = new ShellApp(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
@@ -372,12 +421,13 @@ class BeekeeperQuadraui {
         this.screen = "workspace";
         this.connectionType = spec.client;
         this.connectionName = this.form.name || this.form.path || spec.client;
+        this.connectionId = this.form.id;
         this.status = `Connected: ${this.connectionName}`;
         this._pushToast(this.status, "Success");
         if (this.form.id !== null) {
           this._recordRecent({ id: this.form.id, name: this.form.name, driver: DRIVERS[this.form.driverIdx] });
         }
-        return session
+        const tables = session
           .listTables()
           .then((tables) => {
             this.tables = tables;
@@ -385,6 +435,7 @@ class BeekeeperQuadraui {
           .catch((err: Error) => {
             this.status = `Schema failed: ${err.message}`;
           });
+        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory()]).then(() => {});
       })
       .catch((err: Error) => {
         this.status = `Connect failed: ${err.message}`;
@@ -475,6 +526,8 @@ class BeekeeperQuadraui {
       this._connectionSpec = null;
       this.connectionType = null;
       this.connectionName = null;
+      this.connectionId = null;
+      this.savedFilter = "";
       this.screen = "connections";
       this.status = "Disconnected";
       this.tables = [];
@@ -961,12 +1014,9 @@ class BeekeeperQuadraui {
 
   /**
    * Removes `this.tabs[index]` and keeps `activeTabIndex` pointing at a
-   * tab that still exists: the real Beekeeper's own `CoreTabs.close`
-   * confirms an unsaved query tab before closing it, but Save itself is
-   * still an honest placeholder at this tier (`_saveTab`'s own doc) --
-   * asking the user to confirm losing changes a real Save would never
-   * have persisted either would be confirming nothing, so this tier skips
-   * that dialog and always closes.
+   * tab that still exists. It always closes: Beekeeper's own
+   * `CoreTabs.close` first asks before closing a query tab with unsaved
+   * changes, and this fork doesn't ask yet.
    */
   private _closeTabAt(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
@@ -1115,6 +1165,7 @@ class BeekeeperQuadraui {
         // Not "N row(s)" here too -- the status bar's own right side
         // already shows that for the active tab (see renderStatusBar).
         this.status = "Query OK";
+        return this._recordRun(sql, results.reduce((sum, r) => sum + (r.rowCount ?? 0), 0));
       })
       .catch((err: Error) => {
         tab.queryMs = Date.now() - start;
@@ -1177,18 +1228,205 @@ class BeekeeperQuadraui {
   }
 
   /**
-   * The toolbar's Save button. No saved-query store exists in this tier
-   * yet (persistence is its own kind of I/O, needing its own `services/`
-   * interface per the root CLAUDE.md) -- an honest placeholder, the same
-   * convention `_onShellEvent`'s Settings branch follows, rather than a
-   * fake save.
+   * The toolbar's Save button and Ctrl+S, as in Beekeeper's query tab: a
+   * tab that already edits a saved query writes its text back to it; any
+   * other tab asks for a name first ("Saved Query Name") and then becomes
+   * that saved query, titled with its name.
    */
-  private _saveTab(index: number): void {
+  private _saveTab(index: number): Promise<void> | void {
     const tab = this.tabs[index];
-    // The unsaved-changes marker still clears on Save even though nothing
-    // is persisted yet -- `tab.savedText`'s own doc.
-    if (tab && tab.kind === "query") tab.savedText = tab.doc.getText();
-    this.status = "Save (not wired yet)";
+    if (!tab || tab.kind !== "query") return;
+    if (tab.savedQueryId !== null) return this._writeSavedQuery(tab, tab.title);
+    this._askName("Saved Query Name", "", (title) => this._writeSavedQuery(tab, title));
+  }
+
+  /** Saves `tab`'s text as the saved query `title`, creating one when the tab has none yet. A blank title or text is refused with Beekeeper's own message. */
+  private _writeSavedQuery(tab: QueryTab, title: string): Promise<void> {
+    const text = tab.doc.getText();
+    return this.queryStore
+      .saveQuery({ id: tab.savedQueryId ?? undefined, title, text })
+      .then((saved) => {
+        tab.savedQueryId = saved.id;
+        tab.title = saved.title;
+        tab.savedText = text;
+        this.status = "Query Saved";
+        this._pushToast(this.status, "Success");
+        return this._loadSavedQueries();
+      })
+      .catch((err: Error) => {
+        this.status = `Save Error: ${err.message}`;
+        this._pushToast(this.status, "Error");
+      });
+  }
+
+  /**
+   * A dialog with one text field, prefilled with `initial`, and Cancel/Save
+   * buttons. Enter in the field and the Save button both call `onSave`
+   * with the field's text; Escape and Cancel close it.
+   */
+  private _askName(title: string, initial: string, onSave: (name: string) => Promise<void> | void): void {
+    let name = initial;
+    const compact = getCurrentCtx()?.cellGrid() ?? true;
+    const field = () =>
+      TextField(name, {
+        id: "name-dialog:name",
+        size: compact ? 1 : 30,
+        onChange: (value: string) => (name = value),
+        onSubmit: () => {
+          this.app.closeDialog();
+          return onSave(name);
+        },
+        onCancel: () => this.app.closeDialog(),
+      });
+    this.app.showDialog(new DialogView(field), {
+      title,
+      buttons: [
+        { id: "cancel", label: "Cancel", is_cancel: true },
+        { id: "save", label: "Save", is_default: true },
+      ],
+      onClose: (id: string) => (id === "save" ? onSave(name) : undefined),
+      // The content slot holds the field alone; the title and buttons come on top.
+      width: compact ? 50 : 420,
+      height: compact ? 1 : 30,
+    });
+  }
+
+  /** Reloads the Saved Queries panel from the store. */
+  private _loadSavedQueries(): Promise<void> {
+    return this.queryStore
+      .listSaved()
+      .then((items) => {
+        this.savedQueries = { state: "ready", items };
+      })
+      .catch((err: Error) => {
+        this.savedQueries = { state: "error", message: err.message };
+      });
+  }
+
+  /** Reloads the Run History panel from the store. */
+  private _loadHistory(): Promise<void> {
+    return this.queryStore
+      .listHistory()
+      .then((items) => {
+        this.history = { state: "ready", items };
+      })
+      .catch((err: Error) => {
+        this.history = { state: "error", message: err.message };
+      });
+  }
+
+  /** Adds a successful run to the history, when the open connection is a saved one. A failure to record it never fails the run itself. */
+  private _recordRun(text: string, numberOfRecords: number): Promise<void> | void {
+    if (this.connectionId === null) return;
+    return this.queryStore
+      .recordRun({ text, connectionId: this.connectionId, numberOfRecords })
+      .then(() => this._loadHistory())
+      .catch((err: Error) => {
+        this.status = `Saving history failed: ${err.message}`;
+      });
+  }
+
+  /** Opens a saved query: its tab if one is already open, else a new tab holding its text, titled with its name. */
+  private _openSavedQuery(id: number): Promise<void> | void {
+    const open = this.tabs.findIndex((t) => t.kind === "query" && t.savedQueryId === id);
+    if (open !== -1) {
+      this.activeTabIndex = open;
+      return;
+    }
+    const summary = this.savedQueries.state === "ready" ? this.savedQueries.items.find((q) => q.id === id) : undefined;
+    return this.queryStore.savedText(id).then((text) => {
+      if (text === null || !summary) {
+        this._pushToast("That saved query no longer exists", "Error");
+        return this._loadSavedQueries();
+      }
+      this._tabSeq += 1;
+      const tab = createQueryTab(`tab:${this._tabSeq}`, summary.title, text);
+      tab.savedQueryId = id;
+      this.tabs.push(tab);
+      this.activeTabIndex = this.tabs.length - 1;
+    });
+  }
+
+  /** Opens a past run's query in a new, unsaved tab, as Beekeeper's history does: the tab starts with unsaved changes. */
+  private _openHistoryEntry(id: number): Promise<void> {
+    return this.queryStore.historyText(id).then((text) => {
+      if (text === null) {
+        this._pushToast("That history entry no longer exists", "Error");
+        return this._loadHistory();
+      }
+      this._tabSeq += 1;
+      const tab = createQueryTab(`tab:${this._tabSeq}`, `Query #${this._tabSeq}`, text);
+      tab.savedText = "";
+      this.tabs.push(tab);
+      this.activeTabIndex = this.tabs.length - 1;
+    });
+  }
+
+  /** A right-click on a saved query's row. */
+  private _onSavedQueryContextMenu(id: number, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "saved-query", id };
+    this.app.actions.showOverlay("context_menu", { items: SAVED_QUERY_CONTEXT_MENU_ITEMS }, position);
+  }
+
+  /** A right-click on a history row. */
+  private _onHistoryContextMenu(id: number, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "history", id };
+    this.app.actions.showOverlay("context_menu", { items: HISTORY_CONTEXT_MENU_ITEMS }, position);
+  }
+
+  /** `ContextMenuItemActivated` for a saved query's menu: Open, Rename or Delete. */
+  private _onSavedQueryContextPick(pick: string): Promise<void> | void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "saved-query") return;
+    const summary = this.savedQueries.state === "ready" ? this.savedQueries.items.find((q) => q.id === target.id) : undefined;
+    if (!summary) return;
+    if (pick === "saved-ctx:open") return this._openSavedQuery(target.id);
+    if (pick === "saved-ctx:rename") return this._askName("Rename Saved Query", summary.title, (title) => this._renameSavedQuery(target.id, title));
+    if (pick === "saved-ctx:delete") {
+      return this.app
+        .confirm(
+          "Delete Saved Query",
+          `Delete "${summary.title}"?`,
+          [
+            { id: "cancel", label: "Cancel", is_cancel: true },
+            { id: "delete", label: "Delete", is_default: true },
+          ],
+          "warning",
+        )
+        .then((choice: string) => (choice === "delete" ? this._deleteSavedQuery(target.id) : undefined));
+    }
+  }
+
+  /** Renames a saved query, and any open tab editing it. */
+  private _renameSavedQuery(id: number, title: string): Promise<void> {
+    return this.queryStore
+      .savedText(id)
+      .then((text) => this.queryStore.saveQuery({ id, title, text: text ?? "" }))
+      .then((saved) => {
+        for (const tab of this.tabs) if (tab.kind === "query" && tab.savedQueryId === id) tab.title = saved.title;
+        return this._loadSavedQueries();
+      })
+      .catch((err: Error) => {
+        this.status = `Rename failed: ${err.message}`;
+        this._pushToast(this.status, "Error");
+      });
+  }
+
+  /** Deletes a saved query. A tab that was editing it stays open, as an unsaved query. */
+  private _deleteSavedQuery(id: number): Promise<void> {
+    return this.queryStore.removeSaved(id).then(() => {
+      for (const tab of this.tabs) if (tab.kind === "query" && tab.savedQueryId === id) tab.savedQueryId = null;
+      return this._loadSavedQueries();
+    });
+  }
+
+  /** `ContextMenuItemActivated` for a history row's menu: Remove. */
+  private _onHistoryContextPick(pick: string): Promise<void> | void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "history" || pick !== "history-ctx:remove") return;
+    return this.queryStore.removeHistory(target.id).then(() => this._loadHistory());
   }
 
   /** A query tab's toolbar: `${tabId}:save`/`${tabId}:run`/`${tabId}:format` -- the Save/Run `Group`'s and the Format `Group`'s own action children, `ui/tabs.ts`'s own `renderQueryToolbar` built (the chevron between them is a separate `MenuButton`, not one of these three, and goes through `onRunMenu` instead). */
@@ -1294,6 +1532,8 @@ class BeekeeperQuadraui {
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:")) this._onResultContextPick(id);
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
+      else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
+      else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
       else this._onRunMenuPick(id);
       return true;
     }
@@ -1302,7 +1542,7 @@ class BeekeeperQuadraui {
       this._openQuickSearch();
       return true;
     }
-    // Ctrl+T/Ctrl+W (new/close tab): claimed here too, ahead of the
+    // Ctrl+T/Ctrl+S/Ctrl+W (new tab, save, close tab): claimed here too, ahead of the
     // focused-editor check, the same reasoning as Ctrl+P above. Read
     // through `keyInfo` rather than `event.KeyPressed` directly -- unlike
     // a `CodeEditor`'s own keys (never routed through the typed dispatch,
@@ -1313,6 +1553,10 @@ class BeekeeperQuadraui {
     const info = keyInfo(event);
     if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "t") {
       this._newTab();
+      return true;
+    }
+    if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "s") {
+      this._saveTab(this.activeTabIndex);
       return true;
     }
     if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "w") {
@@ -1367,8 +1611,32 @@ class BeekeeperQuadraui {
     const visible = this.screen === "workspace" && this.sidebarVisible;
     this.app?.shell?.setSidebarVisible(visible);
     if (!visible) return Text("");
-    if (this.activePanel === PANEL_QUERIES) return renderEmptyPanel("No Saved Queries");
-    if (this.activePanel === PANEL_HISTORY) return renderEmptyPanel("No Query History");
+    const compact = getCurrentCtx()?.cellGrid() ?? true;
+    const active = this.tabs[this.activeTabIndex];
+    if (this.activePanel === PANEL_QUERIES) {
+      return renderSavedQueriesPanel({
+        queries: this.savedQueries,
+        filterQuery: this.savedFilter,
+        activeId: active?.kind === "query" ? active.savedQueryId : null,
+        now: Date.now(),
+        compact,
+        onFilterChange: (value: string) => (this.savedFilter = value),
+        onOpen: (id: number) => this._openSavedQuery(id),
+        onContextMenu: (id: number, position: { x: number; y: number }) => this._onSavedQueryContextMenu(id, position),
+      });
+    }
+    if (this.activePanel === PANEL_HISTORY) {
+      return renderHistoryPanel({
+        history: this.history,
+        connectionId: this.connectionId,
+        showAll: this.historyShowAll,
+        now: Date.now(),
+        compact,
+        onShowAllChange: (value: boolean) => (this.historyShowAll = value),
+        onOpen: (id: number) => this._openHistoryEntry(id),
+        onContextMenu: (id: number, position: { x: number; y: number }) => this._onHistoryContextMenu(id, position),
+      });
+    }
     return renderSidebar({
       tables: this.tables,
       expandedTables: this.expandedTables,

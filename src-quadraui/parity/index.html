@@ -116,7 +116,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -266,7 +266,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  6 ms 
 </pre></details>
       </section>
 
@@ -282,11 +282,11 @@
  Q │[Filter          ]                                                                              
  H │ENTITIES  3                                                                                     
    │▾ TBL customers                 [  Columns  │  Indexes  │  Relations  │  Triggers  ]            
-   │    PK id  integer  Loading...                                                                  
-   │     name     text                                                                              
-   │     email    text                                                                              
-   │     created… text                                                                              
-   │▸ TBL orders                                                                                    
+   │    PK id  integer  Name         │ Type     │ Nullable  │ Default Value  │ Extra  │ Comment  │  
+   │     name     text  id           │ INTEGER  │ ✓         │ (NULL)         │        │          │  
+   │     email    text  customer_id  │ INTEGER  │           │ (NULL)         │        │          │  
+   │     created… text  total_cents  │ INTEGER  │           │ (NULL)         │        │          │  
+   │▸ TBL orders        status       │ TEXT     │           │ (NULL)         │        │          │  
    │▸ VW recent_orders                                                                              
    │                                                                                                
    │                                                                                                
@@ -315,8 +315,108 @@
    │                                                                                                
    │                                                                                                
    │                                                                                                
- S │                   [ Data ↗ ]                                                        [ Refresh ]
- Parity Fixture  sqlite                                                                  Loading... 
+ S │                   [ Data ↗ ] 8 rows                                                 [ Refresh ]
+ Parity Fixture  sqlite                                                                             
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Saved Queries panel</h2>
+        <p class="setup">The workspace query saved with Ctrl+S as `Customer list`, and the activity bar&#39;s Saved Queries panel open.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="saved-queries/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="saved-queries/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ SAVED QUERIES      Customer list×                                                           + 
+ Q │[Filter          ]                                                                              
+ H │▶ QRY Customer li…                                                                              
+   │                   1 select * from customers                                                    
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Run History panel</h2>
+        <p class="setup">After the saved-queries screen, the activity bar&#39;s Run History panel open, showing the one run of `select * from customers`.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="history/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="history/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ HISTORY            Customer list×                                                           + 
+ Q │ [ ] Show all                                                                                   
+ H │  QRY select * fr…                                                                              
+   │                   1 select * from customers                                                    
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
 </pre></details>
       </section>
 </body>
