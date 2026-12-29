@@ -371,7 +371,7 @@ function toolbarRowHeight(): number {
 function renderQueryTabContent(tab: QueryTab, handlers: QueryTabHandlers) {
   const editorPane = Column(
     [
-      CodeEditor(tab.doc, { id: `${tab.id}:editor`, size: "1fr" }),
+      CodeEditor(tab.doc, { id: `${tab.id}:editor` }),
       // Desktop-only padding: on a terminal 8 px is one cell that nothing
       // paints, so it shows the terminal's own background.
       Row([Text("", { size: "1fr" }), renderQueryToolbar(tab, handlers)], {
