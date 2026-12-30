@@ -165,7 +165,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
- S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                       [ Refresh ]
+ S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                        [ ↻ ][ + ]
  Parity Fixture  sqlite                                                                    5 row(s) 
 </pre></details>
       </section>
@@ -216,7 +216,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -417,6 +417,56 @@
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
  Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Table tab with pending changes</h2>
+        <p class="setup">The `customers` table tab with a new row added (the footer&#39;s +) and Grace Hopper&#39;s row marked by the row menu&#39;s Delete row, not yet applied.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="table-editing/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="table-editing/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ TABLES             Query #1●  customers●                                                   + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
+   │    PK id  integer ╭───────────────────────────────────────────────────────────────────────────╮
+   │     name     text │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
+   │     email    text │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
+   │     created… text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
+   │▸ TBL orders       │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
+   │▸ VW recent_orders │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
+   │                   │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
+   │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]  [ Reset ][ Apply (2) ][ ↻ ][ + ]
+ Parity Fixture  sqlite                                                                    5 row(s) 
 </pre></details>
       </section>
 </body>

@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -80,6 +80,13 @@ export const SCREENS: ScreenDef[] = [
     id: "history",
     title: "Run History panel",
     setup: "After the saved-queries screen, the activity bar's Run History panel open, showing the one run of `select * from customers`.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "table-editing",
+    title: "Table tab with pending changes",
+    setup: "The `customers` table tab with a new row added (the footer's +) and Grace Hopper's row marked by the row menu's Delete row, not yet applied.",
     quadraui: true,
     electron: true,
   },

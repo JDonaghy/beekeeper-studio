@@ -146,6 +146,23 @@ export interface SelectTopOptions {
   filters?: FilterClause[] | string;
 }
 
+/** One primary-key column and its value: which row an update or delete targets. */
+export interface PrimaryKeyValue {
+  column: string;
+  value: CellValue;
+}
+
+/**
+ * A table tab's pending edits, applied together in one transaction: the
+ * `TableChanges` shape Beekeeper's own clients take. An insert's `data`
+ * lists only the columns it sets; the rest take their defaults.
+ */
+export interface TableChanges {
+  inserts: { table: string; schema?: string; data: Record<string, CellValue>[] }[];
+  updates: { table: string; schema?: string; column: string; primaryKeys: PrimaryKeyValue[]; value: CellValue }[];
+  deletes: { table: string; schema?: string; primaryKeys: PrimaryKeyValue[] }[];
+}
+
 /** An open connection. A remote implementation backs this with a session id. */
 export interface DbSession {
   /** Runs `sql`; a script with several statements yields one result each. */
@@ -158,6 +175,8 @@ export interface DbSession {
   describeTable(table: string, schema: string | null, kind: TableInfo["kind"]): Promise<TableStructure>;
   /** One page of `table`'s rows. */
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
+  /** Applies a table tab's pending edits in one transaction; rejects, with nothing applied, if any of them fails. */
+  applyChanges(changes: TableChanges): Promise<void>;
   close(): Promise<void>;
 }
 

@@ -251,3 +251,36 @@ test("describeTable reports columns, indexes, foreign keys, triggers and the row
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("applyChanges inserts and deletes in one transaction, and applies none of them when one fails", async () => {
+  await withSchemaFixture(async (session) => {
+    await session.applyChanges({
+      inserts: [
+        { table: "widgets", data: [{ name: "screw", price: 1.25 }] },
+        { table: "widgets", data: [{}] },
+      ],
+      updates: [],
+      deletes: [{ table: "widgets", primaryKeys: [{ column: "id", value: 2 }] }],
+    });
+    const [after] = await session.query("select id, name, price from widgets order by id");
+    // Integer columns come back as strings, which keeps a 64-bit value exact.
+    assert.deepEqual(after.rows, [["1", "nut", 0.5], ["3", "washer", 0.1], ["4", "screw", 1.25], ["5", null, null]]);
+
+    // A delete that matches, then an insert the NOT NULL column refuses: nothing is applied.
+    await assert.rejects(
+      session.applyChanges({
+        inserts: [{ table: "line_items", data: [{ order_id: 9 }] }],
+        updates: [],
+        deletes: [{ table: "widgets", primaryKeys: [{ column: "id", value: 1 }] }],
+      }),
+      /NOT NULL/i,
+    );
+    const [unchanged] = await session.query("select count(*) as n from widgets");
+    assert.equal(Number(unchanged.rows[0][0]), 4);
+
+    // A key read back from a page is that string form, and still matches.
+    await session.applyChanges({ inserts: [], updates: [], deletes: [{ table: "widgets", primaryKeys: [{ column: "id", value: "3" }] }] });
+    const [keyed] = await session.query("select id from widgets order by id");
+    assert.deepEqual(keyed.rows, [["1"], ["4"], ["5"]]);
+  });
+});

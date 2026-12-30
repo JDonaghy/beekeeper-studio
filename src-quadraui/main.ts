@@ -7,7 +7,10 @@
 // area of query tabs (`ui/tabs.ts`: a toolbar -- Save, Run with a "Run
 // current"/"Run selection" dropdown, Format -- over a SQL CodeEditor, over
 // a results area with one result per statement, Ctrl+Enter or Run to
-// execute), a status bar (connection name/type, row count, query time) and
+// execute) and table tabs (a filtered, sorted, paged grid whose rows can
+// be added, cloned and deleted, then applied together or reset:
+// `ui/table-edits.ts`, `_onTable*`), a status bar (connection name/type,
+// row count, query time) and
 // a menu bar (just the entries that already work: New Tab, Run, Quit,
 // View > Toggle Sidebar, View > Theme).
 //
@@ -26,8 +29,9 @@
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
 //   (Open/Copy Name/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
-//   row, query tab or table tab alike (Copy Value/Copy Row,
-//   `_onResultContextMenu`), and on a tab strip entry (Close/Close
+//   row, query tab or table tab alike (Copy Value/Copy Row, and on a
+//   table tab also Add/Clone/Delete row, `_onResultContextMenu`), and on
+//   a tab strip entry (Close/Close
 //   Others/Close All/Close Tabs to Right/Duplicate, `_onTabContextMenu`)
 //   -- `_contextMenuTarget` carries which row/tab a picked item applies
 //   to, since every menu below uses fixed item ids (see `ui/sidebar.ts`/
@@ -71,7 +75,27 @@ const { renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sideba
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
-const { createQueryTab, createTableTab, FILTER_OPERATORS, renderTabsArea, resultContextMenuItems, runMenuItems, tabContextMenuItems } = require("./ui/tabs.ts");
+const {
+  createQueryTab,
+  createTableTab,
+  FILTER_OPERATORS,
+  renderTabsArea,
+  resultContextMenuItems,
+  runMenuItems,
+  tabContextMenuItems,
+  tableRowContextMenuItems,
+} = require("./ui/tabs.ts");
+const {
+  addRow,
+  buildTableChanges,
+  cloneRow,
+  deleteRow,
+  displayRowValues,
+  editingDisabledReason,
+  emptyPendingChanges,
+  pendingCount,
+  tableOffsetFor,
+} = require("./ui/table-edits.ts");
 const { createStructureTab } = require("./ui/structure.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
@@ -730,14 +754,17 @@ class BeekeeperQuadraui {
   /** A right-click on a results row -- a query tab's own result `Table` (`resultIndex` picks which statement's result) or a table tab's grid (`resultIndex: -1`); opens `ui/tabs.ts`'s own fixed-id menu, stashing which row it applies to in `_contextMenuTarget`. */
   private _onResultContextMenu(tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }): void {
     this._contextMenuTarget = { kind: "result-row", tabId, resultIndex, rowIdx: idx };
-    this.app.actions.showOverlay("context_menu", { items: resultContextMenuItems() }, position);
+    const tab = this._tableTabById(tabId);
+    if (tab) tab.selectedRow = idx;
+    const items = tab ? tableRowContextMenuItems(editingDisabledReason(tab) === null) : resultContextMenuItems();
+    this.app.actions.showOverlay("context_menu", { items }, position);
   }
 
   /** The row `_contextMenuTarget` (a `"result-row"` one) names, or `null` once its tab/result/row no longer exists. */
   private _resultRowAt(target: Extract<ContextMenuTarget, { kind: "result-row" }>): CellValue[] | null {
     const tab = this.tabs.find((t) => t.id === target.tabId);
     if (!tab) return null;
-    if (tab.kind === "table") return tab.rows[target.rowIdx] ?? null;
+    if (tab.kind === "table") return displayRowValues(tab, target.rowIdx);
     if (tab.kind === "structure") return null;
     if (target.resultIndex < 0) return null;
     return tab.results[target.resultIndex]?.rows[target.rowIdx] ?? null;
@@ -752,6 +779,9 @@ class BeekeeperQuadraui {
     const target = this._contextMenuTarget;
     this._contextMenuTarget = null;
     if (!target || target.kind !== "result-row") return;
+    if (id === "table-ctx:add-row") return this._onTableAddRow(target.tabId);
+    if (id === "table-ctx:clone-row") return this._onTableCloneRow(target.tabId, target.rowIdx);
+    if (id === "table-ctx:delete-row") return this._onTableDeleteRow(target.tabId, target.rowIdx);
     const row = this._resultRowAt(target);
     if (!row) return;
     if (id === "result-ctx:copy-row") {
@@ -876,13 +906,17 @@ class BeekeeperQuadraui {
   private _onTableRowsRequested(tabId: string, start: number, count: number): Promise<void> | void {
     const tab = this._tableTabById(tabId);
     if (!tab) return;
-    return this._loadTablePage(tab, start, count);
+    return this._loadTablePage(tab, tableOffsetFor(tab, start), count);
   }
 
   /** A header click: re-sorts from the top, keeping the page size the table last asked for. */
   private _onTableSort(tabId: string, col: number, ascending: boolean): Promise<void> | void {
     const tab = this._tableTabById(tabId);
     if (!tab) return;
+    return this._discardPendingFirst(tab, () => this._sortTable(tab, col, ascending));
+  }
+
+  private _sortTable(tab: TableTab, col: number, ascending: boolean): Promise<void> {
     tab.sortCol = col;
     tab.sortAscending = ascending;
     tab.windowStart = 0;
@@ -949,6 +983,10 @@ class BeekeeperQuadraui {
   private _onTableFilterApply(tabId: string): Promise<void> | void {
     const tab = this._tableTabById(tabId);
     if (!tab) return;
+    return this._discardPendingFirst(tab, () => this._filterTable(tab));
+  }
+
+  private _filterTable(tab: TableTab): Promise<void> {
     tab.windowStart = 0;
     tab.rows = [];
     tab.reloadSeq += 1;
@@ -959,6 +997,10 @@ class BeekeeperQuadraui {
   private _onTablePageSizeChange(tabId: string, size: number): Promise<void> | void {
     const tab = this._tableTabById(tabId);
     if (!tab) return;
+    return this._discardPendingFirst(tab, () => this._resizeTablePage(tab, size));
+  }
+
+  private _resizeTablePage(tab: TableTab, size: number): Promise<void> {
     tab.pageSize = size;
     tab.windowStart = 0;
     tab.rows = [];
@@ -1001,8 +1043,117 @@ class BeekeeperQuadraui {
   private _onTableRefresh(tabId: string): Promise<void> | void {
     const tab = this._tableTabById(tabId);
     if (!tab) return;
+    return this._discardPendingFirst(tab, () => this._reloadTablePage(tab));
+  }
+
+  private _reloadTablePage(tab: TableTab): Promise<void> {
     tab.reloadSeq += 1;
     return this._loadTablePage(tab, tab.windowStart, tab.lastLimit);
+  }
+
+  /**
+   * Runs `reload` straight away when `tab` has no pending changes;
+   * otherwise asks first, as Beekeeper does before a sort or filter, and
+   * drops the changes only if the user goes ahead.
+   */
+  private _discardPendingFirst(tab: TableTab, reload: () => Promise<void>): Promise<void> {
+    const count = pendingCount(tab.pending);
+    if (count === 0) return reload();
+    return this.app
+      .confirm(
+        "Confirmation",
+        `Sorting or Filtering will discard ${count} pending change(s) to ${tab.tableName}. Are you sure?`,
+        [
+          { id: "cancel", label: "Cancel", is_cancel: true },
+          { id: "discard", label: "Discard Changes", is_default: true },
+        ],
+        "warning",
+      )
+      .then((choice: string) => {
+        if (choice !== "discard") return;
+        this._resetTableChanges(tab);
+        return reload();
+      });
+  }
+
+  /** The grid's selection moved: the row Ctrl+D and Ctrl+Alt+- act on. */
+  private _onTableSelect(tabId: string, idx: number): void {
+    const tab = this._tableTabById(tabId);
+    if (tab) tab.selectedRow = idx;
+  }
+
+  /** "+", Ctrl+N and the row menu's "Add row": an empty row at the top, selected, as Beekeeper adds it. */
+  private _onTableAddRow(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || editingDisabledReason(tab) !== null) return;
+    this._showTableTop(tab);
+    addRow(tab);
+    tab.selectedRow = 0;
+  }
+
+  /** Ctrl+D and the row menu's "Clone row": a copy of display row `idx` at the top, without its primary key. */
+  private _onTableCloneRow(tabId: string, idx: number | null): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || idx === null || editingDisabledReason(tab) !== null) return;
+    const values = displayRowValues(tab, idx);
+    if (!values) return;
+    // Read before `_showTableTop`, which may drop the loaded rows.
+    this._showTableTop(tab);
+    cloneRow(tab, values);
+    tab.selectedRow = 0;
+  }
+
+  /** Ctrl+Alt+- and the row menu's "Delete row": drops a new row, or marks a row of the table for deletion on Apply. */
+  private _onTableDeleteRow(tabId: string, idx: number | null): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || idx === null || editingDisabledReason(tab) !== null) return;
+    deleteRow(tab, idx);
+  }
+
+  /**
+   * New rows show above the table's first row, so adding one while the
+   * grid shows a window further down scrolls back to the top first.
+   */
+  private _showTableTop(tab: TableTab): void {
+    if (tab.windowStart === 0) return;
+    tab.rows = [];
+    tab.windowStart = 0;
+    tab.reloadSeq += 1;
+    void this._loadTablePage(tab, 0, tab.lastLimit);
+  }
+
+  /** Reset: drops every pending change. */
+  private _onTableReset(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (tab) this._resetTableChanges(tab);
+  }
+
+  private _resetTableChanges(tab: TableTab): void {
+    tab.pending = emptyPendingChanges();
+    tab.selectedRow = null;
+  }
+
+  /**
+   * Apply and Ctrl+S: sends every pending change in one transaction, then
+   * reloads the page, as Beekeeper does after inserts or deletes. On an
+   * error nothing was applied, and the changes stay pending.
+   */
+  private _onTableApply(tabId: string): Promise<void> | void {
+    const tab = this._tableTabById(tabId);
+    const session = this.session;
+    if (!tab || !session) return;
+    const count = pendingCount(tab.pending);
+    if (count === 0) return;
+    return session
+      .applyChanges(buildTableChanges(tab))
+      .then(() => {
+        this._resetTableChanges(tab);
+        this.status = `${count} ${count === 1 ? "change" : "changes"} successfully applied`;
+        return this._reloadTablePage(tab);
+      })
+      .catch((err: Error) => {
+        this.status = `Apply failed: ${err.message}`;
+      });
   }
 
   private _newTab(): void {
@@ -1235,6 +1386,7 @@ class BeekeeperQuadraui {
    */
   private _saveTab(index: number): Promise<void> | void {
     const tab = this.tabs[index];
+    if (tab?.kind === "table") return this._onTableApply(tab.id);
     if (!tab || tab.kind !== "query") return;
     if (tab.savedQueryId !== null) return this._writeSavedQuery(tab, tab.title);
     this._askName("Saved Query Name", "", (title) => this._writeSavedQuery(tab, title));
@@ -1530,7 +1682,7 @@ class BeekeeperQuadraui {
       // Its result repaints whenever the next tick or event triggers a
       // render, not the moment the promise settles; nothing here awaits it.
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
-      else if (id.startsWith("result-ctx:")) this._onResultContextPick(id);
+      else if (id.startsWith("result-ctx:") || id.startsWith("table-ctx:")) this._onResultContextPick(id);
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
       else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
@@ -1562,6 +1714,23 @@ class BeekeeperQuadraui {
     if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "w") {
       if (this.tabs.length > 0) this._closeTabAt(this.activeTabIndex);
       return true;
+    }
+    // A table tab's row keys, Beekeeper's defaults: Ctrl+N adds a row,
+    // Ctrl+D clones the selected one, Ctrl+Alt+- deletes it.
+    const active = this.tabs[this.activeTabIndex];
+    if (this.screen === "workspace" && !this.quickSearchOpen && active?.kind === "table" && info?.modifiers.ctrl) {
+      if (info.key === "n") {
+        this._onTableAddRow(active.id);
+        return true;
+      }
+      if (info.key === "d") {
+        this._onTableCloneRow(active.id, active.selectedRow);
+        return true;
+      }
+      if (info.key === "-" && info.modifiers.alt) {
+        this._onTableDeleteRow(active.id, active.selectedRow);
+        return true;
+      }
     }
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;
@@ -1715,6 +1884,10 @@ class BeekeeperQuadraui {
       onPagePrev: (tabId: string) => this._onTablePagePrev(tabId),
       onPageNext: (tabId: string) => this._onTablePageNext(tabId),
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
+      onTableSelect: (tabId: string, idx: number) => this._onTableSelect(tabId, idx),
+      onTableAddRow: (tabId: string) => this._onTableAddRow(tabId),
+      onTableApply: (tabId: string) => this._onTableApply(tabId),
+      onTableReset: (tabId: string) => this._onTableReset(tabId),
       onOpenStructure: (tabId: string) => this._onOpenStructureFromTable(tabId),
       onStructurePill: (tabId: string, pill: StructurePill) => this._onStructurePill(tabId, pill),
       onStructureOpenData: (tabId: string) => this._onOpenDataFromStructure(tabId),
@@ -1723,7 +1896,12 @@ class BeekeeperQuadraui {
       onReorder: (fromIndex: number, toIndex: number) => this._onTabReorder(fromIndex, toIndex),
       onTabContextMenu: (index: number, position: { x: number; y: number }) => this._onTabContextMenu(index, position),
       onMiddleClick: (index: number) => this._onTabMiddleClick(index),
-    });
+    }, this._appColors());
+  }
+
+  /** The current theme's colours outside quadraui's `Theme` (`ui/themes.generated.ts`). */
+  private _appColors() {
+    return (THEMES.find((t) => t.id === this.themeId) ?? THEMES[0]).app;
   }
 }
 

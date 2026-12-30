@@ -5,9 +5,10 @@
 // with its row count and time in the status bar (ui/statusbar.ts), as
 // Beekeeper's bottom bar shows them, or an empty/error placeholder
 // before the first run/after a failed one. A table tab (opened from the
-// sidebar, see ui/sidebar.ts) is just the results `Table`, windowed through
-// `items_window`/`RowsRequested` so the shell never holds more than the
-// page the widget last asked for. A "+" segment at the right end of the
+// sidebar, see ui/sidebar.ts) is a filter bar, the results `Table`,
+// windowed through `items_window`/`RowsRequested` so the shell never holds
+// more than the page the widget last asked for, and a footer with paging
+// and the row edits' Reset/Apply (ui/table-edits.ts). A "+" segment at the right end of the
 // strip opens a fresh query tab, as in the Electron app. The toolbar's own
 // Run button and Ctrl+Enter (wired in main.ts's own `onEvent`, since a
 // `CodeEditor` keystroke isn't dispatched the way a `Tree`/`List` row is)
@@ -53,11 +54,21 @@
 
 import type { BuilderFilterRow, QueryResultSet, QueryTab, StructurePill, Tab as TabModel, TableTab } from "./types.ts";
 import type { CellValue, ColumnInfo, FilterClause } from "../services/db.ts";
+import type { AppColors } from "./themes.generated.ts";
 
 const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
   require("@quadraui/node/app");
-const { cell } = require("./util.ts");
+const { cell, hexColor } = require("./util.ts");
+const {
+  displayRowAt,
+  displayWindowStart,
+  editingDisabledReason,
+  emptyPendingChanges,
+  isPendingDelete,
+  pendingCount,
+  visibleInserts,
+} = require("./table-edits.ts");
 const { buttonWidth, filterGap, filterRowHeight, numberedGrid, RESULT_ROW_HEIGHT_PX, resultCellPaddingX } = require("./grid.ts");
 const { TAB_ICONS } = require("./icons.ts");
 const { renderStructureTabContent } = require("./structure.ts");
@@ -147,6 +158,8 @@ function createTableTab(id: string, tableName: string, schema: string | null, en
     columns: [],
     columnInfo: [],
     rows: [],
+    pending: emptyPendingChanges(),
+    selectedRow: null,
     windowStart: 0,
     rowCount: null,
     sortCol: null,
@@ -188,6 +201,22 @@ function resultContextMenuItems() {
   return [
     { id: "result-ctx:copy-value", label: cell("Copy Value") },
     { id: "result-ctx:copy-row", label: cell("Copy Row") },
+  ];
+}
+
+/**
+ * A table tab's row menu: the results menu's copy items, then Beekeeper's
+ * row actions (`TableTable.vue`'s `rowActionsMenu`), dimmed when the table
+ * can't be edited.
+ */
+function tableRowContextMenuItems(editable: boolean) {
+  const disabled = !editable;
+  return [
+    ...resultContextMenuItems(),
+    { id: null, label: cell("") },
+    { id: "table-ctx:add-row", label: cell("Add row"), detail: cell("Ctrl+N"), disabled },
+    { id: "table-ctx:clone-row", label: cell("Clone row"), detail: cell("Ctrl+D"), disabled },
+    { id: "table-ctx:delete-row", label: cell("Delete row"), detail: cell("Ctrl+Alt+-"), disabled },
   ];
 }
 
@@ -422,8 +451,13 @@ interface TableTabHandlers {
   onPagePrev: () => Promise<void> | void;
   onPageNext: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
-  /** A right-click on the table tab's own grid -- `idx` is the clicked row's index into `TableTab.rows` (the loaded page, not an absolute table row number). */
+  /** A right-click on the table tab's grid; `idx` is the row's display index (`ui/table-edits.ts`). */
   onContextMenu: (idx: number, position: { x: number; y: number }) => void;
+  /** The grid's selection moved to display row `idx`. */
+  onSelect: (idx: number) => void;
+  onAddRow: () => void;
+  onApply: () => Promise<void> | void;
+  onReset: () => void;
 }
 
 
@@ -559,6 +593,25 @@ function renderFilterBar(tab: TableTab, handlers: TableTabHandlers) {
  * 10,000" position text `TableLength.vue`'s own row shows; `rowCount`
  * reads "?" until the driver's first reply names it.
  */
+/**
+ * The footer's editing controls, as Beekeeper's status bar shows them:
+ * Reset and "Apply (N)" while there are pending changes, otherwise an
+ * "Editing Disabled" notice for a table that can't be edited.
+ */
+function renderEditingControls(tab: TableTab, handlers: TableTabHandlers): unknown[] {
+  const count = pendingCount(tab.pending);
+  if (count > 0) {
+    const apply = `Apply (${count})`;
+    return [
+      Button("Reset", { id: `${tab.id}:footer:reset`, size: buttonWidth("Reset"), variant: "Ghost", tooltip: "Discard pending changes", onClick: () => handlers.onReset() }),
+      Button(apply, { id: `${tab.id}:footer:apply`, size: buttonWidth(apply), variant: "Primary", tooltip: "Apply changes (Ctrl+S)", onClick: () => handlers.onApply() }),
+    ];
+  }
+  const reason = editingDisabledReason(tab);
+  if (reason === null || tab.columnInfo.length === 0) return [];
+  return [Text("Editing Disabled", { id: `${tab.id}:footer:read-only`, size: "content", valign: "Center" })];
+}
+
 function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
   const windowEnd = tab.windowStart + tab.rows.length;
   const position = tab.rows.length === 0 ? "No rows" : `${tab.windowStart + 1}-${windowEnd} of ${tab.rowCount !== null ? tab.rowCount : "?"}`;
@@ -588,19 +641,69 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
       Text(position, { size: "content", valign: "Center" }),
       Button(">", { id: `${tab.id}:footer:next`, size: buttonWidth(">"), variant: "Ghost", disabled: atEnd, tooltip: "Next page", onClick: () => handlers.onPageNext() }),
       Text("", { size: "EqualShare" }),
-      Button("Refresh", { id: `${tab.id}:footer:refresh`, size: buttonWidth("Refresh"), variant: "Secondary", onClick: () => handlers.onRefresh() }),
+      ...renderEditingControls(tab, handlers),
+      // On a terminal, Beekeeper's refresh icon rather than the word, so the
+      // footer still fits with Reset and Apply showing.
+      Button(compact ? "\u21bb" : "Refresh", {
+        id: `${tab.id}:footer:refresh`,
+        size: buttonWidth(compact ? "\u21bb" : "Refresh"),
+        variant: "Secondary",
+        tooltip: "Refresh",
+        onClick: () => handlers.onRefresh(),
+      }),
+      Button("+", {
+        id: `${tab.id}:footer:add-row`,
+        size: buttonWidth("+"),
+        variant: "Ghost",
+        disabled: editingDisabledReason(tab) !== null,
+        tooltip: "Add row (Ctrl+N)",
+        onClick: () => handlers.onAddRow(),
+      }),
     ],
     { size: filterRowHeight() + (compact ? 0 : 12), gap: filterGap(), padding: compact ? undefined : { x: 8, y: 6 } },
   );
 }
 
-function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
-  const titles = tab.columns.length ? tab.columns.map((name) => columnHeaderTitle(name, tab.columnInfo)) : ["(loading...)"];
+type GridRow = { cells: { spans: { bg: unknown }[] }[]; decoration?: string };
+
+/** Gives every cell of `row` (one of `numberedGrid`'s rows) the background `bg`. */
+function tintRow(row: GridRow, bg: unknown) {
+  for (const c of row.cells) for (const span of c.spans) span.bg = bg;
+}
+
+/**
+ * The grid's rows in display order (`ui/table-edits.ts`): pending inserts
+ * first, numbered "+", then the loaded rows. As in Beekeeper, a new row
+ * gets the added-row background and a row marked for deletion the
+ * deleted-row one. quadraui's `Table` doesn't paint a cell's background
+ * yet, so a row marked for deletion is also dimmed, which it does paint.
+ */
+function tableTabGrid(tab: TableTab, titles: string[], colors: AppColors) {
+  const inserts = visibleInserts(tab);
+  // A column a new row leaves unset reads NULL, as Beekeeper shows it.
+  const insertRows: CellValue[][] = inserts.map((insert) => insert.values.map((v) => (v === undefined ? null : v)));
   const lastRow = tab.rowCount ?? tab.windowStart + tab.rows.length;
-  const { columns: tableColumns, rows: tableRows } = numberedGrid(titles, tab.rows, tab.windowStart + 1, lastRow);
+  const labels = [...inserts.map(() => "+"), ...tab.rows.map((_row, i) => String(tab.windowStart + i + 1))];
+  const grid = numberedGrid(titles, [...insertRows, ...tab.rows], labels, lastRow);
+  const start = displayWindowStart(tab);
+  grid.rows.forEach((row: GridRow, i: number) => {
+    const at = displayRowAt(tab, start + i);
+    if (at?.kind === "insert") tintRow(row, hexColor(colors.table_row_added_bg));
+    else if (at?.kind === "row" && isPendingDelete(tab, at.index)) {
+      tintRow(row, hexColor(colors.table_row_deleted_bg));
+      row.decoration = "Muted";
+    }
+  });
+  return grid;
+}
+
+function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers, colors: AppColors) {
+  const titles = tab.columns.length ? tab.columns.map((name) => columnHeaderTitle(name, tab.columnInfo)) : ["(loading...)"];
+  const { columns: tableColumns, rows: tableRows } = tableTabGrid(tab, titles, colors);
   // `window` is only meaningful once the total is known -- before the first
-  // page lands there's nothing to window against yet.
-  const window = tab.rowCount !== null ? { start: tab.windowStart, total: tab.rowCount } : undefined;
+  // page lands there's nothing to window against yet. Its indices are
+  // display indices: the pending inserts sit above the table's own rows.
+  const window = tab.rowCount !== null ? { start: displayWindowStart(tab), total: tab.rowCount + tab.pending.inserts.length } : undefined;
   const grid = Table(tableColumns, tableRows, {
     // `reloadSeq` folded in: see `TableTab.reloadSeq`'s own doc for why a
     // re-sort/filter/page change remounts this widget instead of
@@ -625,7 +728,9 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers) {
     // widget's own internal position on top of this unchanged pin (see
     // `ui/tabs.ts`'s own test coverage) since `windowStart` itself only
     // moves on a `RowsRequested` reply, not on every wheel notch.
-    scrollOffset: window ? tab.windowStart : undefined,
+    scrollOffset: window ? window.start : undefined,
+    selected: tab.selectedRow ?? undefined,
+    onSelect: handlers.onSelect,
     // Column 0 is the row numbers, so the table's own columns sit one
     // to the right of their `tab.columns` index.
     sort: tab.sortCol !== null ? ([tab.sortCol + 1, tab.sortAscending] as [number, boolean]) : undefined,
@@ -659,6 +764,10 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onPagePrev: (tabId: string) => Promise<void> | void;
   onPageNext: (tabId: string) => Promise<void> | void;
   onRefresh: (tabId: string) => Promise<void> | void;
+  onTableSelect: (tabId: string, idx: number) => void;
+  onTableAddRow: (tabId: string) => void;
+  onTableApply: (tabId: string) => Promise<void> | void;
+  onTableReset: (tabId: string) => void;
   /** Opens (or reveals) the Structure tab for a table tab's table. */
   onOpenStructure: (tabId: string) => Promise<void> | void;
   onStructurePill: (tabId: string, pill: StructurePill) => void;
@@ -678,12 +787,13 @@ function tabIcon(tab: TabModel) {
   return TAB_ICONS[tab.entityKind];
 }
 
-/** Whether `tab`'s own unsaved-changes marker (`TabOptions.isDirty`) should paint -- a query tab whose editor text no longer matches `savedText` (see that field's own doc); a table tab is never dirty, there's nothing in it the user edits. */
+/** Whether `tab`'s unsaved-changes marker (`TabOptions.isDirty`) paints: a query tab whose editor text no longer matches `savedText`, or a table tab with pending changes, as Beekeeper marks both. */
 function tabIsDirty(tab: TabModel): boolean {
+  if (tab.kind === "table") return pendingCount(tab.pending) > 0;
   return tab.kind === "query" && tab.doc.getText() !== tab.savedText;
 }
 
-function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers) {
+function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAreaHandlers, colors: AppColors) {
   const tabSpecs = tabs.map((tab) => {
     const content =
       tab.kind === "table"
@@ -705,7 +815,11 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onRefresh: () => handlers.onRefresh(tab.id),
             onOpenStructure: () => handlers.onOpenStructure(tab.id),
             onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
-          })
+            onSelect: (idx: number) => handlers.onTableSelect(tab.id, idx),
+            onAddRow: () => handlers.onTableAddRow(tab.id),
+            onApply: () => handlers.onTableApply(tab.id),
+            onReset: () => handlers.onTableReset(tab.id),
+          }, colors)
         : tab.kind === "structure"
           ? renderStructureTabContent(tab, {
               onPillSelect: (pill: StructurePill) => handlers.onStructurePill(tab.id, pill),
@@ -739,5 +853,6 @@ module.exports = {
   renderTabsArea,
   resultContextMenuItems,
   runMenuItems,
+  tableRowContextMenuItems,
   tabContextMenuItems,
 };
