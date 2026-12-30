@@ -12,6 +12,13 @@ export interface ThemeEntry {
   label: string;
   /** quadraui `Theme` field -> `"#rrggbbaa"` hex colour, or a plain 0..1 fraction for the `_alpha` fields. */
   theme: Record<string, string | number>;
+  /** Colours this fork paints itself, outside any quadraui `Theme` field (`APP_COLOR_SOURCES`). */
+  app: AppColors;
+}
+
+export interface AppColors {
+  table_row_added_bg: string;
+  table_row_deleted_bg: string;
 }
 
 export const DEFAULT_THEME_ID = "default-dark";
@@ -98,6 +105,10 @@ export const THEMES: ThemeEntry[] = [
       yank_highlight_bg: "#ffffffff",
       yank_highlight_alpha: 0.1294,
     },
+    app: {
+      table_row_added_bg: "#112c1fff",
+      table_row_deleted_bg: "#651013ff",
+    },
   },
   {
     id: "default-light",
@@ -179,6 +190,10 @@ export const THEMES: ThemeEntry[] = [
       warning_fg: "#c45c00ff",
       yank_highlight_bg: "#000000ff",
       yank_highlight_alpha: 0.0902,
+    },
+    app: {
+      table_row_added_bg: "#dafbe9ff",
+      table_row_deleted_bg: "#ffc8c2ff",
     },
   },
   {
@@ -262,6 +277,10 @@ export const THEMES: ThemeEntry[] = [
       yank_highlight_bg: "#44475aff",
       yank_highlight_alpha: 1,
     },
+    app: {
+      table_row_added_bg: "#1b331eff",
+      table_row_deleted_bg: "#6a1115ff",
+    },
   },
   {
     id: "dracula-light",
@@ -343,6 +362,10 @@ export const THEMES: ThemeEntry[] = [
       warning_fg: "#a44e16ff",
       yank_highlight_bg: "#cfcfdeff",
       yank_highlight_alpha: 1,
+    },
+    app: {
+      table_row_added_bg: "#e3f2e1ff",
+      table_row_deleted_bg: "#fac8bfff",
     },
   },
   {
@@ -426,6 +449,10 @@ export const THEMES: ThemeEntry[] = [
       yank_highlight_bg: "#d3e2ffff",
       yank_highlight_alpha: 0.0863,
     },
+    app: {
+      table_row_added_bg: "#162b18ff",
+      table_row_deleted_bg: "#621614ff",
+    },
   },
   {
     id: "github-light",
@@ -507,6 +534,10 @@ export const THEMES: ThemeEntry[] = [
       warning_fg: "#c65513ff",
       yank_highlight_bg: "#002d5aff",
       yank_highlight_alpha: 0.0667,
+    },
+    app: {
+      table_row_added_bg: "#e7f7e9ff",
+      table_row_deleted_bg: "#ffcdc8ff",
     },
   },
   {
@@ -590,6 +621,10 @@ export const THEMES: ThemeEntry[] = [
       yank_highlight_bg: "#073642ff",
       yank_highlight_alpha: 1,
     },
+    app: {
+      table_row_added_bg: "#34382bff",
+      table_row_deleted_bg: "#732520ff",
+    },
   },
   {
     id: "solarized-light",
@@ -671,6 +706,10 @@ export const THEMES: ThemeEntry[] = [
       warning_fg: "#be3f00ff",
       yank_highlight_bg: "#eee8d5ff",
       yank_highlight_alpha: 1,
+    },
+    app: {
+      table_row_added_bg: "#e5ebd6ff",
+      table_row_deleted_bg: "#f9c1baff",
     },
   },
 ];

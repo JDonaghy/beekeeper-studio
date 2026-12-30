@@ -184,6 +184,16 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await page.locator(".sidebar-history").getByText("select * from customers").waitFor({ timeout: 5000 });
     await page.mouse.move(800, 300);
     await shoot("history");
+
+    // Table editing: back on the `customers` tab, a row added with the
+    // status bar's + and Grace Hopper's row deleted from its row menu.
+    await page.locator(".tab-title", { hasText: "customers" }).first().click();
+    await page.locator(".statusbar-actions .btn-flat", { has: page.locator("i.material-icons", { hasText: /^add$/ }) }).first().click();
+    await page.getByRole("gridcell", { name: "Grace Hopper" }).first().click({ button: "right" });
+    await page.getByText("Delete row").first().click();
+    await sleep(500);
+    await page.mouse.move(800, 300);
+    await shoot("table-editing");
   } finally {
     try {
       await browser?.close();

@@ -352,14 +352,27 @@ const ALPHA_SIBLINGS: Record<string, string> = {
   yank_highlight_bg: "yank_highlight_alpha",
 };
 
+/**
+ * Colours this fork paints itself, outside any quadraui `Theme` field:
+ * Beekeeper's table view background for a row added and a row marked for
+ * deletion. Resolved and composited over the background the same way as
+ * the `Theme` fields.
+ */
+const APP_COLOR_SOURCES: Record<string, string> = {
+  table_row_added_bg: "--table-row-added-bg",
+  table_row_deleted_bg: "--table-row-deleted-bg",
+};
+
 export interface GeneratedThemeEntry {
   id: string;
   label: string;
   /** `"#rrggbbaa"` for every colour field; a plain 0..1 fraction for the `_alpha` fields. */
   theme: Record<string, string | number>;
+  /** `APP_COLOR_SOURCES` field -> `"#rrggbbaa"`. */
+  app: Record<string, string>;
 }
 
-function buildTheme(cssId: string, appearance: Appearance): Record<string, string | number> {
+function buildTheme(cssId: string, appearance: Appearance): { theme: Record<string, string | number>; app: Record<string, string> } {
   const cssPath = path.join(THEMES_DIR, cssId, "style.css");
   const css = fs.readFileSync(cssPath, "utf8");
 
@@ -408,7 +421,11 @@ function buildTheme(cssId: string, appearance: Appearance): Record<string, strin
       theme[field] = compositeOver(hex8, background);
     }
   }
-  return theme;
+  const app: Record<string, string> = {};
+  for (const [field, varName] of Object.entries(APP_COLOR_SOURCES)) {
+    app[field] = compositeOver(resolveVar(merged, varName, new Set()), background);
+  }
+  return { theme, app };
 }
 
 function titleCaseAppearance(appearance: Appearance): string {
@@ -422,7 +439,7 @@ export function generate(): GeneratedThemeEntry[] {
       entries.push({
         id: `${cssId}-${appearance}`,
         label: `${baseLabel} ${titleCaseAppearance(appearance)}`,
-        theme: buildTheme(cssId, appearance),
+        ...buildTheme(cssId, appearance),
       });
     }
   }
@@ -438,7 +455,10 @@ export function renderModule(entries: GeneratedThemeEntry[]): string {
       const fields = Object.entries(entry.theme)
         .map(([k, v]) => `      ${k}: ${typeof v === "number" ? v : JSON.stringify(v)},`)
         .join("\n");
-      return `  {\n    id: ${JSON.stringify(entry.id)},\n    label: ${JSON.stringify(entry.label)},\n    theme: {\n${fields}\n    },\n  },`;
+      const app = Object.entries(entry.app)
+        .map(([k, v]) => `      ${k}: ${JSON.stringify(v)},`)
+        .join("\n");
+      return `  {\n    id: ${JSON.stringify(entry.id)},\n    label: ${JSON.stringify(entry.label)},\n    theme: {\n${fields}\n    },\n    app: {\n${app}\n    },\n  },`;
     })
     .join("\n");
 
@@ -457,6 +477,12 @@ export function renderModule(entries: GeneratedThemeEntry[]): string {
     "  label: string;",
     "  /** quadraui `Theme` field -> `\"#rrggbbaa\"` hex colour, or a plain 0..1 fraction for the `_alpha` fields. */",
     "  theme: Record<string, string | number>;",
+    "  /** Colours this fork paints itself, outside any quadraui `Theme` field (`APP_COLOR_SOURCES`). */",
+    "  app: AppColors;",
+    "}",
+    "",
+    "export interface AppColors {",
+    ...Object.keys(APP_COLOR_SOURCES).map((k) => `  ${k}: string;`),
     "}",
     "",
     `export const DEFAULT_THEME_ID = ${JSON.stringify(DEFAULT_THEME_ID)};`,

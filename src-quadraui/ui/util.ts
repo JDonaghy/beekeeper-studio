@@ -14,6 +14,12 @@ const STATUS_FG = { r: 220, g: 220, b: 220, a: 255 };
 /** Transparent background for a `StatusBar` segment -- blends with the bar's own chrome. */
 const STATUS_BG = { r: 0, g: 0, b: 0, a: 0 };
 
+/** A `"#rrggbbaa"` (or `"#rrggbb"`) colour as the wire's `{r, g, b, a}`. */
+function hexColor(hex: string) {
+  const n = (i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return { r: n(0), g: n(1), b: n(2), a: hex.length >= 9 ? n(3) : 255 };
+}
+
 /**
  * Desktop heading sizes in points: Beekeeper's own headings as a share of
  * its 14 px body text, applied to quadraui's body size of about 12 pt. The
@@ -53,4 +59,4 @@ function timeAgo(then: number, now: number): string {
   return ago(Math.max(1, Math.round(s / YEAR)), "year");
 }
 
-module.exports = { HEADING_PT, cell, STATUS_FG, STATUS_BG, timeAgo };
+module.exports = { HEADING_PT, cell, hexColor, STATUS_FG, STATUS_BG, timeAgo };

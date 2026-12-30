@@ -14,6 +14,7 @@ import type {
   QueryResult,
   SelectTopOptions,
   StructureColumn,
+  TableChanges,
   TableInfo,
   TableStructure,
 } from "./db.ts";
@@ -333,6 +334,11 @@ function createLocalDbService(): DbService {
         describeTable: (table: string, schema: string | null, kind: TableInfo["kind"]) =>
           describeTable(client, spec.client !== "sqlite", table, schema, kind),
         selectTop: (table: string, options: SelectTopOptions) => selectTop(client, table, options),
+        // The client's own `applyChanges` runs every insert, update and
+        // delete inside one BEGIN/COMMIT and rolls back on the first error.
+        applyChanges: async (changes: TableChanges) => {
+          await client.applyChanges(changes);
+        },
         close: () => client.disconnect(),
       };
     },

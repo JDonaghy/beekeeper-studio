@@ -2,6 +2,7 @@
 // (erased at build time) -- the runtime pieces each module needs (cell(),
 // Document, ...) are required where they're used instead.
 
+import type { PendingChanges } from "./table-edits.ts";
 import type { Document } from "@quadraui/node/app";
 import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
 
@@ -82,6 +83,10 @@ export interface TableTab {
    */
   columnInfo: ColumnInfo[];
   rows: CellValue[][];
+  /** Rows added and rows marked for deletion, not yet applied (`ui/table-edits.ts`). */
+  pending: PendingChanges;
+  /** The grid's selected row, as a display index (`ui/table-edits.ts`), or `null`: what Ctrl+D and Ctrl+Alt+- act on. */
+  selectedRow: number | null;
   /** Absolute index of `rows[0]` in the table's full row set. */
   windowStart: number;
   /** Total row count as the driver reports it (post-filter, once a filter is active); `null` before the first page lands. */

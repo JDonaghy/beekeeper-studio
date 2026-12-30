@@ -57,13 +57,15 @@ function contentWidths(titles: string[], rows: string[][]): unknown[] {
 
 /**
  * A grid's columns and rows as Beekeeper lays them out: a right-aligned
- * row-number column first, numbered from `firstRow`, then every column
- * sized to its content. `lastRow` is the highest number the grid can show,
- * so the number column is wide enough for it before those rows load.
+ * row-number column first, then every column sized to its content. The
+ * rows are numbered from `firstRow`, or labelled one by one when `labels`
+ * is given instead. `lastRow` is the highest number the grid can show, so
+ * the number column is wide enough for it before those rows load.
  */
-function numberedGrid(titles: string[], rows: CellValue[][], firstRow: number, lastRow: number) {
+function numberedGrid(titles: string[], rows: CellValue[][], firstRow: number | string[], lastRow: number) {
   const allTitles = ["", ...titles];
-  const texts = rows.map((row, i) => [String(firstRow + i), ...row.map((v) => (v === null ? "NULL" : String(v)))]);
+  const label = (i: number) => (typeof firstRow === "number" ? String(firstRow + i) : firstRow[i]);
+  const texts = rows.map((row, i) => [label(i), ...row.map((v) => (v === null ? "NULL" : String(v)))]);
   const widths = contentWidths(allTitles, [...texts, [String(lastRow)]]);
   return {
     columns: allTitles.map((title, i) => ({ title, width: widths[i], ...(i === 0 ? { align: "Right" } : {}) })),
