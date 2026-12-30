@@ -78,7 +78,7 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
   if (screen === "connections") return;
   await toWorkspace(bq, h);
   if (screen === "workspace") return;
-  if (screen === "table-tab" || screen === "table-editing") {
+  if (screen === "table-tab" || screen === "table-editing" || screen === "close-confirm") {
     h.find({ id: "sidebar:tree" }).row({ index: 0 }).activate();
     await settle(bq, h);
     if (screen === "table-tab") return;
@@ -91,6 +91,12 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     // The pick arrives through `onEvent`, which `drain` doesn't wait on.
     for (let i = 0; i < 100 && tab.pending.deletes.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
     h.refresh();
+    if (screen === "table-editing") return;
+    h.find({ id: "tabs" }).tabs[bq.activeTabIndex].close();
+    for (let i = 0; i < 100 && !h.screen().includes("Really close"); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      h.refresh();
+    }
     return;
   }
   if (screen === "quick-search") {

@@ -267,11 +267,15 @@ test("a right-click on a tab opens Close/Close Others/Close All/Close Tabs to Ri
     assert.equal(bq.tabs[2].doc.getText(), "select 2");
     assert.equal(bq.activeTabIndex, 2);
 
-    // Close Others on "Query #1" drops both "Query #2" and its own duplicate.
+    // Close Others on "Query #1" drops both "Query #2" and its own duplicate,
+    // once the user confirms: both have unsaved text.
     h.rightClickText("Query #1");
     h.refresh();
     h.clickText("Close Others");
-    await bq.app.drain(5000);
+    h.refresh();
+    h.assertText("Close other tabs?", "You have 2 unsaved tabs. Are you sure?");
+    h.press("Enter");
+    for (let i = 0; i < 100 && bq.tabs.length > 1; i++) await new Promise((r) => setTimeout(r, 10));
     h.refresh();
     assert.deepEqual(bq.tabs.map((t: { title: string }) => t.title), ["Query #1"]);
 

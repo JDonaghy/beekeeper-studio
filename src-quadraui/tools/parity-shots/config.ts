@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -87,6 +87,13 @@ export const SCREENS: ScreenDef[] = [
     id: "table-editing",
     title: "Table tab with pending changes",
     setup: "The `customers` table tab with a new row added (the footer's +) and Grace Hopper's row marked by the row menu's Delete row, not yet applied.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "close-confirm",
+    title: "Closing a tab with unsaved changes",
+    setup: "The `customers` table tab from Table tab with pending changes, closed with its tab's close button: the confirmation before it closes.",
     quadraui: true,
     electron: true,
   },

@@ -194,6 +194,12 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await sleep(500);
     await page.mouse.move(800, 300);
     await shoot("table-editing");
+
+    // Closing that tab with its pending changes: the confirmation.
+    await page.locator(".nav-item", { hasText: "customers" }).first().locator(".tab-close").click();
+    await page.getByText("You will lose unsaved changes").first().waitFor({ timeout: 5000 });
+    await sleep(500);
+    await shoot("close-confirm");
   } finally {
     try {
       await browser?.close();
