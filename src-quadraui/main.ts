@@ -81,6 +81,7 @@ const {
   FILTER_OPERATORS,
   renderTabsArea,
   resultContextMenuItems,
+  tabIsDirty,
   runMenuItems,
   tabContextMenuItems,
   tableRowContextMenuItems,
@@ -238,6 +239,9 @@ class BeekeeperQuadraui {
 
   /** See `ContextMenuTarget`'s own doc. */
   private _contextMenuTarget: ContextMenuTarget | null = null;
+
+  /** Whether `_confirmClose`'s dialog is open; further closes are ignored until it answers. */
+  private _closeConfirmOpen = false;
 
   /** The id of whichever `ui/themes.generated.ts` entry is currently applied -- `DEFAULT_THEME_ID` until the View > Theme menu changes it. */
   themeId: string = DEFAULT_THEME_ID;
@@ -1165,9 +1169,8 @@ class BeekeeperQuadraui {
 
   /**
    * Removes `this.tabs[index]` and keeps `activeTabIndex` pointing at a
-   * tab that still exists. It always closes: Beekeeper's own
-   * `CoreTabs.close` first asks before closing a query tab with unsaved
-   * changes, and this fork doesn't ask yet.
+   * tab that still exists, without asking: `_closeTab` and its siblings
+   * ask first when a tab has unsaved changes.
    */
   private _closeTabAt(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
@@ -1179,30 +1182,82 @@ class BeekeeperQuadraui {
     }
   }
 
-  /** The tab strip's own close button (`×`), and the context menu's "Close". */
-  private _closeTab(index: number): void {
-    this._closeTabAt(index);
+  /**
+   * Resolves whether closing `closing` may go ahead: straight away when none
+   * of them has unsaved changes (`tabIsDirty`), otherwise once the user
+   * confirms. A single dirty tab gets Beekeeper's "Really close <tab>?";
+   * a batch gets `batchTitle` and a count, as `CoreTabs.vue`'s
+   * `closeAll`/`closeOther`/`closeToRight` word it. While one of these
+   * dialogs is open, every further close is ignored, as Beekeeper's
+   * `closingTab` guard does.
+   */
+  private _confirmClose(closing: Tab[], batch?: { title: string; suffix?: string }): Promise<boolean> {
+    if (this._closeConfirmOpen) return Promise.resolve(false);
+    const dirty = closing.filter(tabIsDirty);
+    if (dirty.length === 0) return Promise.resolve(true);
+    const plural = dirty.length === 1 ? "tab" : "tabs";
+    const [title, body] = batch
+      ? [batch.title, `You have ${dirty.length} unsaved ${plural}${batch.suffix ?? ""}. Are you sure?`]
+      : [`Really close ${dirty[0].title}?`, "You will lose unsaved changes"];
+    this._closeConfirmOpen = true;
+    return this.app
+      .confirm(
+        title,
+        body,
+        [
+          { id: "cancel", label: "Cancel", is_cancel: true },
+          { id: "confirm", label: "Confirm", is_default: true },
+        ],
+        "warning",
+      )
+      .then((choice: string) => choice === "confirm")
+      .finally(() => {
+        this._closeConfirmOpen = false;
+      });
+  }
+
+  /** The tab strip's own close button (`×`), the context menu's "Close", a middle-click and Ctrl+W. */
+  private _closeTab(index: number): Promise<void> | void {
+    const tab = this.tabs[index];
+    if (!tab) return;
+    if (!tabIsDirty(tab)) return this._closeTabAt(index);
+    return this._confirmClose([tab]).then((ok) => {
+      if (ok) this._closeTabAt(this.tabs.indexOf(tab));
+    });
   }
 
   /** The context menu's "Close Others": every tab but `index` closes, which becomes the active (and only) tab. */
-  private _closeOtherTabs(index: number): void {
+  private _closeOtherTabs(index: number): Promise<void> | void {
     const keep = this.tabs[index];
     if (!keep) return;
-    this.tabs = [keep];
-    this.activeTabIndex = 0;
+    const others = this.tabs.filter((t) => t !== keep);
+    return this._confirmClose(others, { title: "Close other tabs?" }).then((ok) => {
+      if (!ok || !this.tabs.includes(keep)) return;
+      this.tabs = [keep];
+      this.activeTabIndex = 0;
+    });
   }
 
   /** The context menu's "Close All": every tab closes, same as closing them one by one. */
-  private _closeAllTabs(): void {
-    this.tabs = [];
-    this.activeTabIndex = 0;
+  private _closeAllTabs(): Promise<void> {
+    return this._confirmClose(this.tabs, { title: "Close all tabs?" }).then((ok) => {
+      if (!ok) return;
+      this.tabs = [];
+      this.activeTabIndex = 0;
+    });
   }
 
   /** The context menu's "Close Tabs to Right": every tab after `index` closes; `index` itself stays. The active tab stays the active tab unless it was one of the closed tabs, in which case `index` becomes active. */
-  private _closeTabsToRight(index: number): void {
-    if (index < 0 || index >= this.tabs.length) return;
-    this.tabs = this.tabs.slice(0, index + 1);
-    this.activeTabIndex = Math.min(this.activeTabIndex, index);
+  private _closeTabsToRight(index: number): Promise<void> | void {
+    const anchor = this.tabs[index];
+    if (!anchor) return;
+    const right = this.tabs.slice(index + 1);
+    return this._confirmClose(right, { title: "Close tabs to the right?", suffix: " to be closed" }).then((ok) => {
+      const at = this.tabs.indexOf(anchor);
+      if (!ok || at === -1) return;
+      this.tabs = this.tabs.slice(0, at + 1);
+      this.activeTabIndex = Math.min(this.activeTabIndex, at);
+    });
   }
 
   /**
@@ -1264,8 +1319,8 @@ class BeekeeperQuadraui {
   }
 
   /** Middle-click on a tab -- the conventional "close this tab" gesture, same as the close button. */
-  private _onTabMiddleClick(index: number): void {
-    this._closeTabAt(index);
+  private _onTabMiddleClick(index: number): Promise<void> | void {
+    return this._closeTab(index);
   }
 
   /** A right-click on a tab's body -- opens `ui/tabs.ts`'s own fixed-id menu, stashing which tab it applies to in `_contextMenuTarget`. */
@@ -1712,7 +1767,7 @@ class BeekeeperQuadraui {
       return true;
     }
     if (this.screen === "workspace" && !this.quickSearchOpen && info?.modifiers.ctrl && info.key === "w") {
-      if (this.tabs.length > 0) this._closeTabAt(this.activeTabIndex);
+      if (this.tabs.length > 0) void this._closeTab(this.activeTabIndex);
       return true;
     }
     // A table tab's row keys, Beekeeper's defaults: Ctrl+N adds a row,

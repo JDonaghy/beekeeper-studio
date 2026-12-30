@@ -855,4 +855,5 @@ module.exports = {
   runMenuItems,
   tableRowContextMenuItems,
   tabContextMenuItems,
+  tabIsDirty,
 };

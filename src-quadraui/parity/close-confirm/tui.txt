@@ -1,0 +1,40 @@
+ File  Query  View                                                                                  
+ D │ TABLES             Query #1●  customers●                                                   + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
+   │    PK id  integer ╭───────────────────────────────────────────────────────────────────────────╮
+   │     name     text │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
+   │     email    text │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
+   │     created… text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
+   │▸ TBL orders       │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
+   │▸ VW recent_orders │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
+   │                   │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
+   │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │ ╭─ Really close customers? ──────────────────────╮                        │
+   │                   │ │                                                │                        │
+   │                   │ │You will lose unsaved changes                   │                        │
+   │                   │ │                          Cancel       Confirm  │                        │
+   │                   │ ╰────────────────────────────────────────────────╯                        │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                   [ Structure ↗ ] 50 ▾   [ < ]1-5 of 5  [ > ]  [ Reset ][ Apply (2) ][ ↻ ][ + ]
+ Parity Fixture  sqlite                                                                    5 row(s) 
