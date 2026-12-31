@@ -83,6 +83,18 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     h.refresh();
     return;
   }
+  if (screen === "pinned") {
+    for (const name of ["customers", "orders"]) {
+      const before = bq.pins.length;
+      h.rightClickText(name);
+      h.refresh();
+      h.clickText("Pin");
+      // A menu pick's promise isn't one `drain` waits on.
+      for (let i = 0; i < 100 && bq.pins.length === before; i++) await new Promise((r) => setTimeout(r, 10));
+      await settle(bq, h);
+    }
+    return;
+  }
   if (screen === "table-tab" || screen === "table-editing" || screen === "close-confirm") {
     h.find({ id: "sidebar:tree" }).row({ index: 0 }).activate();
     await settle(bq, h);

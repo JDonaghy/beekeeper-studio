@@ -198,7 +198,7 @@ interface QueryTabHandlers {
 
 /**
  * The results-row context menu's own two items -- fixed ids, same
- * reasoning as `ui/sidebar.ts`'s own `SIDEBAR_TABLE_CONTEXT_MENU_ITEMS`.
+ * reasoning as `ui/sidebar.ts`'s own `sidebarTableMenuItems`.
  * "Copy Value" is only as precise as the row/column the host reports:
  * see this file's own top doc for why that's a row, not a cell, here.
  */

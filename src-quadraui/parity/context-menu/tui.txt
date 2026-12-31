@@ -7,12 +7,12 @@
    │     nam│ Export To File   │                                                                    
    │     ema│──────────────────│                                                                    
    │     cre│ Copy Name        │                                                                    
-   │▸ TBL or│──────────────────│                                                                    
-   │▸ VW rec│ SQL: Select Top  │                                                                    
+   │▸ TBL or│ Pin              │                                                                    
+   │▸ VW rec│──────────────────│                                                                    
+   │        │ SQL: Select Top  │                                                                    
    │        │──────────────────│                                                                    
    │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -37,4 +37,4 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 

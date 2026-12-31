@@ -27,7 +27,7 @@
 // - a dialog asks for a query's name the first time it is saved
 //   (`_askName`, built on `App.showDialog`);
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Refresh, `_onSidebarContextMenu`), on a saved query
+//   (Open/Copy Name/Pin/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row, and on a
 //   table tab also Add/Clone/Delete row, `_onResultContextMenu`), and on
@@ -58,6 +58,7 @@ import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, Expor
 import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
+import type { Pin, PinScope, PinStore } from "./services/pin-store.ts";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
@@ -73,7 +74,9 @@ if (process.argv.includes("--tui")) {
 
 const { Component, keyInfo, keyName, ShellApp, Text, TextField } = require("@quadraui/node/app");
 const { getCurrentCtx } = require("@quadraui/node");
-const { renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS } = require("./ui/sidebar.ts");
+const { renderSidebar, sidebarTableMenuItems } = require("./ui/sidebar.ts");
+const { pinMatches } = require("./services/pin-store.ts");
+const { createMemoryPinStore } = require("./services/memory-pin-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
@@ -212,6 +215,10 @@ class BeekeeperQuadraui {
   db: DbService;
   connectionStore: ConnectionStore;
   queryStore: QueryStore;
+  /** Where a saved connection's pins are kept. */
+  pinStore: PinStore;
+  /** Where an unsaved connection's pins are kept: in memory, fresh on each connect, so they last until it disconnects, as in Beekeeper. */
+  private _sessionPins: PinStore = createMemoryPinStore();
   session: DbSession | null = null;
   /** The live session's own `ConnectionSpec`, set by `_onConnectClick` on success -- what `_reconnect` (the lost-connection dialog's own Reconnect) opens a fresh session against. `null` before the first successful connect. */
   private _connectionSpec: ConnectionSpec | null = null;
@@ -231,6 +238,10 @@ class BeekeeperQuadraui {
   tables: TableInfo[] = [];
   expandedTables: Set<number> = new Set();
   columnsByTable: ColumnsByTable = new Map();
+  /** The open database's pins, in position order (`ui/sidebar.ts`'s Pinned list). */
+  pins: Pin[] = [];
+  /** The Pinned list's expanded rows, by table index. */
+  expandedPins: Set<number> = new Set();
   /** Narrows the tables panel's tree to names containing this (case-insensitive) -- `ui/sidebar.ts`'s own filter box. */
   sidebarFilter = "";
   /** The open connection's saved id, or `null` when it isn't a saved connection: run history is kept per saved connection, so an unsaved one records none, as in Beekeeper. */
@@ -294,7 +305,8 @@ class BeekeeperQuadraui {
   // connection store does too. A caller that injects its own connection
   // store (every test does) gets an in-memory query store unless it passes
   // one, so a headless run never writes queries into the user's own app db.
-  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore, queryStore?: QueryStore) {
+  // `pinStore` follows the same rule.
+  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore, queryStore?: QueryStore, pinStore?: PinStore) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
     this.queryStore =
@@ -302,6 +314,7 @@ class BeekeeperQuadraui {
       (connectionStore
         ? require("./services/memory-query-store.ts").createMemoryQueryStore()
         : require("./services/local-query-store.ts").createLocalQueryStore());
+    this.pinStore = pinStore ?? (connectionStore ? createMemoryPinStore() : require("./services/local-pin-store.ts").createLocalPinStore());
     this.app = new ShellApp(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
@@ -503,7 +516,8 @@ class BeekeeperQuadraui {
           .catch((err: Error) => {
             this.status = `Schema failed: ${err.message}`;
           });
-        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory()]).then(() => {});
+        this._sessionPins = createMemoryPinStore();
+        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory(), this._loadPins()]).then(() => {});
       })
       .catch((err: Error) => {
         this.status = `Connect failed: ${err.message}`;
@@ -601,6 +615,8 @@ class BeekeeperQuadraui {
       this.tables = [];
       this.expandedTables = new Set();
       this.columnsByTable = new Map();
+      this.pins = [];
+      this.expandedPins = new Set();
       this.sidebarFilter = "";
       this.tabs = [];
       this.activeTabIndex = 0;
@@ -639,10 +655,22 @@ class BeekeeperQuadraui {
     return this._fetchTableColumns(i);
   }
 
-  /** The sidebar table context menu's own Refresh -- drops the cached column list and re-fetches it when the row's currently expanded (there's nothing on screen to refresh otherwise, but the dropped cache still means the next expand sees fresh data rather than the stale entry). */
+  /** A Pinned list row's expand toggle: the same column fetch as `_toggleTable`, with the Pinned list's own expanded set. */
+  private _togglePinExpand(path: number[]): Promise<void> | void {
+    const i = path[0];
+    if (this.expandedPins.has(i)) {
+      this.expandedPins.delete(i);
+      return;
+    }
+    this.expandedPins.add(i);
+    if (this.columnsByTable.has(i)) return;
+    return this._fetchTableColumns(i);
+  }
+
+  /** The sidebar table context menu's own Refresh -- drops the cached column list and re-fetches it when the row's currently expanded in either list (there's nothing on screen to refresh otherwise, but the dropped cache still means the next expand sees fresh data rather than the stale entry). */
   private _refreshTableColumns(index: number): Promise<void> | void {
     this.columnsByTable.delete(index);
-    if (!this.expandedTables.has(index)) return;
+    if (!this.expandedTables.has(index) && !this.expandedPins.has(index)) return;
     return this._fetchTableColumns(index);
   }
 
@@ -754,7 +782,58 @@ class BeekeeperQuadraui {
   /** A right-click on a sidebar table row -- opens `ui/sidebar.ts`'s own fixed-id menu, stashing which table it applies to in `_contextMenuTarget` (see that type's own doc). */
   private _onSidebarContextMenu(index: number, position: { x: number; y: number }): void {
     this._contextMenuTarget = { kind: "sidebar-table", index };
-    this.app.actions.showOverlay("context_menu", { items: SIDEBAR_TABLE_CONTEXT_MENU_ITEMS }, position);
+    const table = this.tables[index];
+    const pinned = !!table && this.pins.some((p) => pinMatches(p, table));
+    this.app.actions.showOverlay("context_menu", { items: sidebarTableMenuItems(pinned) }, position);
+  }
+
+  /** The open session's pin scope: its saved connection (0 for an unsaved one) and its database, which for SQLite is the file, as Beekeeper's `defaultDatabase` is. */
+  private _pinScope(): PinScope | null {
+    const spec = this._connectionSpec;
+    if (!spec) return null;
+    return { connectionId: this.connectionId ?? 0, databaseName: spec.client === "sqlite" ? spec.path : spec.database };
+  }
+
+  /** Where the open connection's pins live: the pin store for a saved connection, else this session's memory. */
+  private _pinsFor(): PinStore {
+    return this.connectionId !== null ? this.pinStore : this._sessionPins;
+  }
+
+  private _loadPins(): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._pinsFor()
+      .list(scope)
+      .then((pins) => {
+        this.pins = pins;
+      })
+      .catch((err: Error) => {
+        this.status = `Pins failed: ${err.message}`;
+      });
+  }
+
+  /** The sidebar menu's Pin: adds `table` to the end of the Pinned list. */
+  private _pinTable(table: TableInfo): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._pinsFor()
+      .add(scope, table)
+      .then(() => this._loadPins())
+      .catch((err: Error) => {
+        this.status = `Pin failed: ${err.message}`;
+      });
+  }
+
+  /** The sidebar menu's Unpin. */
+  private _unpinTable(table: TableInfo): Promise<void> {
+    const pin = this.pins.find((p) => pinMatches(p, table));
+    if (!pin) return Promise.resolve();
+    return this._pinsFor()
+      .remove(pin.id)
+      .then(() => this._loadPins())
+      .catch((err: Error) => {
+        this.status = `Unpin failed: ${err.message}`;
+      });
   }
 
   /** `ContextMenuItemActivated`'s own pick for the sidebar table menu. */
@@ -770,6 +849,8 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
     if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
+    if (id === "sidebar-ctx:pin") return this._pinTable(table);
+    if (id === "sidebar-ctx:unpin") return this._unpinTable(table);
   }
 
   /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
@@ -2083,10 +2164,13 @@ class BeekeeperQuadraui {
     return renderSidebar({
       tables: this.tables,
       expandedTables: this.expandedTables,
+      expandedPins: this.expandedPins,
       columnsByTable: this.columnsByTable,
+      pins: this.pins,
       filterQuery: this.sidebarFilter,
       onFilterChange: (value: string) => (this.sidebarFilter = value),
       onToggleExpand: (path: number[]) => this._toggleTable(path),
+      onTogglePinExpand: (path: number[]) => this._togglePinExpand(path),
       onActivateTable: (path: number[]) => this._openTableTab(path),
       onContextMenu: (index: number, position: { x: number; y: number }) => this._onSidebarContextMenu(index, position),
       compact: getCurrentCtx()?.cellGrid() ?? true,

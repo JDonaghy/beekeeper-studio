@@ -22,18 +22,20 @@
 // A right-click on a table row (never a schema header, never a column
 // row) opens `TableListContextMenus.ts`'s own trimmed-down menu: Open
 // (same as activating the row), Copy Name and Refresh (re-fetches that
-// table's column list, `main.ts`'s own `_refreshTableColumns`). The menu
-// item ids are fixed strings, not per-row -- `main.ts`'s own
+// table's column list, `main.ts`'s own `_refreshTableColumns`), and Pin or
+// Unpin. The menu item ids are fixed strings, not per-row -- `main.ts`'s own
 // `_onSidebarContextMenu` stashes which table they apply to in
 // `_contextMenuTarget` before opening the overlay, since only one
 // `ContextMenuItemActivated` reply ever arrives and it carries just the
 // picked item's id, never which row's menu it came from.
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
+import type { Pin } from "../services/pin-store.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
 const { Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
 const { cell, HEADING_PT } = require("./util.ts");
+const { pinMatches } = require("../services/pin-store.ts");
 
 export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
 
@@ -41,26 +43,40 @@ export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
 // past any real table count, but nowhere near `u16::MAX` (65535).
 const HEADER_PATH_BASE = 60_000;
 
-/** The sidebar table row's own context menu -- fixed ids (never per-row; see this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/`_onSidebarContextPick`. */
-const SIDEBAR_TABLE_CONTEXT_MENU_ITEMS = [
-  { id: "sidebar-ctx:open", label: cell("View Data") },
-  { id: "sidebar-ctx:structure", label: cell("View Structure") },
-  { id: "sidebar-ctx:export", label: cell("Export To File") },
-  { id: null, label: cell("") },
-  { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
-  { id: null, label: cell("") },
-  { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
-  { id: null, label: cell("") },
-  { id: "sidebar-ctx:refresh", label: cell("Refresh") },
-];
+/**
+ * The sidebar table row's own context menu -- fixed ids (never per-row; see
+ * this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/
+ * `_onSidebarContextPick`. Beekeeper pins from a pin button on the row
+ * itself; a quadraui `Tree` row has no buttons of its own, so Pin and Unpin
+ * are menu items here.
+ */
+function sidebarTableMenuItems(pinned: boolean) {
+  return [
+    { id: "sidebar-ctx:open", label: cell("View Data") },
+    { id: "sidebar-ctx:structure", label: cell("View Structure") },
+    { id: "sidebar-ctx:export", label: cell("Export To File") },
+    { id: null, label: cell("") },
+    { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
+    pinned ? { id: "sidebar-ctx:unpin", label: cell("Unpin") } : { id: "sidebar-ctx:pin", label: cell("Pin") },
+    { id: null, label: cell("") },
+    { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
+    { id: null, label: cell("") },
+    { id: "sidebar-ctx:refresh", label: cell("Refresh") },
+  ];
+}
 
 interface SidebarOptions {
   tables: TableInfo[];
   expandedTables: Set<number>;
+  /** The Pinned list's own expanded rows, by table index: a table expands separately in each list, as in Beekeeper. */
+  expandedPins: Set<number>;
   columnsByTable: ColumnsByTable;
+  /** The open database's pins, in position order. */
+  pins: Pin[];
   filterQuery: string;
   onFilterChange: (value: string) => void;
   onToggleExpand: (path: number[]) => Promise<void> | void;
+  onTogglePinExpand: (path: number[]) => Promise<void> | void;
   onActivateTable: (path: number[]) => Promise<void> | void;
   onContextMenu: (index: number, position: { x: number; y: number }) => void;
   /** A terminal (cell grid): every height is a whole row. */
@@ -70,6 +86,19 @@ interface SidebarOptions {
 /** A column's data type, painted right-aligned and muted after its name, as Beekeeper's entity list does. */
 const COLUMN_TYPE_FG = { r: 128, g: 128, b: 128, a: 255 };
 const TRANSPARENT = { r: 0, g: 0, b: 0, a: 0 };
+/**
+ * The mark on a pinned table's row in the Entities list. Beekeeper shows a
+ * pin icon there; quadraui's bundled codicons have none, so it's a muted
+ * word, or a dot on a terminal, where the sidebar is too narrow to spare a
+ * word beside the table's name.
+ */
+function pinnedBadge(compact: boolean) {
+  return { text: compact ? "\u25cf" : "pinned", fg: COLUMN_TYPE_FG, bg: TRANSPARENT };
+}
+/** The most rows the Pinned list shows before it scrolls. */
+const PINNED_MAX_ROWS = 8;
+/** A `Tree` row's height: one cell on a terminal, `TreeStyle::row_height`'s 22 px default elsewhere. */
+const TREE_ROW_PX = 22;
 
 interface TableEntry {
   table: TableInfo;
@@ -85,6 +114,21 @@ function visibleEntries(tables: TableInfo[], filterQuery: string): TableEntry[] 
     .filter(({ table }) => query === "" || table.name.toLowerCase().includes(query));
 }
 
+/** `pins` resolved to the tables they name, in pin order; a pin whose table is gone is left out, as Beekeeper's `orderedPins` does. */
+function pinnedEntries(tables: TableInfo[], pins: Pin[]): TableEntry[] {
+  const entries: TableEntry[] = [];
+  for (const pin of pins) {
+    const index = tables.findIndex((t) => pinMatches(pin, t));
+    if (index !== -1) entries.push({ table: tables[index], index });
+  }
+  return entries;
+}
+
+/** Whether `table` has a pin in `pins`. */
+function isPinned(pins: Pin[], table: TableInfo): boolean {
+  return pins.some((p) => pinMatches(p, table));
+}
+
 /** Groups `entries` by schema, preserving insertion order (a `Map`'s own iteration order) so a null/single schema's tables stay in the driver's original order. */
 function groupBySchema(entries: TableEntry[]): Map<string | null, TableEntry[]> {
   const groups = new Map<string | null, TableEntry[]>();
@@ -96,8 +140,38 @@ function groupBySchema(entries: TableEntry[]): Map<string | null, TableEntry[]> 
   return groups;
 }
 
-function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTable: ColumnsByTable, filterQuery: string) {
-  const groups = groupBySchema(visibleEntries(tables, filterQuery));
+/** One table's row, then its columns while it is expanded. */
+function tableRows(rows: unknown[], entry: TableEntry, indent: number, expanded: boolean, columnsByTable: ColumnsByTable, badge: unknown) {
+  const { table, index } = entry;
+  rows.push({
+    path: [index],
+    text: cell(table.name),
+    icon: SCHEMA_OBJECT_ICONS[table.kind],
+    indent,
+    is_expanded: expanded,
+    badge,
+  });
+  if (!expanded) return;
+  const columns = columnsByTable.get(index);
+  if (columns === undefined || columns === "loading") {
+    rows.push({ path: [index, 0], text: cell("Loading..."), indent: indent + 1, is_expanded: null });
+    return;
+  }
+  columns.forEach((column, j) => {
+    const icon = column.primaryKey ? SCHEMA_OBJECT_ICONS["column-primary-key"] : SCHEMA_OBJECT_ICONS.column;
+    rows.push({
+      path: [index, j],
+      text: cell(column.name),
+      icon,
+      indent: indent + 1,
+      is_expanded: null,
+      badge: { text: column.dataType.toLowerCase(), fg: COLUMN_TYPE_FG, bg: TRANSPARENT },
+    });
+  });
+}
+
+function treeRows(options: SidebarOptions) {
+  const groups = groupBySchema(visibleEntries(options.tables, options.filterQuery));
   const showHeaders = groups.size > 1;
   const indent = showHeaders ? 1 : 0;
   const rows: unknown[] = [];
@@ -113,40 +187,35 @@ function treeRows(tables: TableInfo[], expandedTables: Set<number>, columnsByTab
       });
       headerIndex += 1;
     }
-    entries.forEach(({ table, index }) => {
-      const expanded = expandedTables.has(index);
-      rows.push({
-        path: [index],
-        text: cell(table.name),
-        icon: SCHEMA_OBJECT_ICONS[table.kind],
-        indent,
-        is_expanded: expanded,
-      });
-      if (!expanded) return;
-      const columns = columnsByTable.get(index);
-      if (columns === undefined || columns === "loading") {
-        rows.push({ path: [index, 0], text: cell("Loading..."), indent: indent + 1, is_expanded: null });
-        return;
-      }
-      columns.forEach((column, j) => {
-        const icon = column.primaryKey ? SCHEMA_OBJECT_ICONS["column-primary-key"] : SCHEMA_OBJECT_ICONS.column;
-        rows.push({
-          path: [index, j],
-          text: cell(column.name),
-          icon,
-          indent: indent + 1,
-          is_expanded: null,
-          badge: { text: column.dataType.toLowerCase(), fg: COLUMN_TYPE_FG, bg: TRANSPARENT },
-        });
-      });
+    entries.forEach((entry) => {
+      const badge = isPinned(options.pins, entry.table) ? pinnedBadge(options.compact) : null;
+      tableRows(rows, entry, indent, options.expandedTables.has(entry.index), options.columnsByTable, badge);
     });
   });
+  return rows;
+}
+
+/** The Pinned list's rows: every pinned table, flat and unfiltered, as Beekeeper's Pinned list is. */
+function pinnedRows(options: SidebarOptions) {
+  const rows: unknown[] = [];
+  for (const entry of pinnedEntries(options.tables, options.pins)) {
+    tableRows(rows, entry, 0, options.expandedPins.has(entry.index), options.columnsByTable, null);
+  }
   return rows;
 }
 
 /** A schema-header row's own `path[0]` -- see this file's own top doc. */
 function isHeaderPath(path: number[]): boolean {
   return path[0] >= HEADER_PATH_BASE;
+}
+
+/** A list heading: its title in bold, then its count, as Beekeeper's `list-heading` with its badge. */
+function listHeading(id: string, title: string, count: number, compact: boolean) {
+  return TextDisplay([{ spans: [{ text: title, bold: true }, { text: `  ${count}` }] }], {
+    id,
+    size: compact ? 16 : 26,
+    style: compact ? undefined : { font_size: HEADING_PT.section },
+  });
 }
 
 function renderSidebar(options: SidebarOptions) {
@@ -159,22 +228,18 @@ function renderSidebar(options: SidebarOptions) {
     clearable: true,
     onChange: (value: string) => options.onFilterChange(value),
   });
-  const tree = Tree(treeRows(options.tables, options.expandedTables, options.columnsByTable, options.filterQuery), {
+  // Each handler's call is returned, not just made: `_toggleTable`'s lazy
+  // `listColumns` fetch and `_openTableTab` resolve after the handler
+  // itself returns, and the engine's `App.drain` only ever waits on a
+  // callback's own returned promise -- dropping it would leave a caller (a
+  // headless test, `tools/parity-shots`'s own TUI dump) racing a render
+  // that may still be mid-flight against a real `DbService`.
+  const tree = Tree(treeRows(options), {
     id: "sidebar:tree",
     size: "1fr",
-    // Returned for the same reason `onActivate` below returns its own
-    // call: `_toggleTable`'s lazy `listColumns` fetch resolves after this
-    // handler itself returns, and only a returned promise reaches
-    // `App.drain`'s own wait.
     onToggleExpand: (path: number[]) => {
       if (!isHeaderPath(path)) return options.onToggleExpand(path);
     },
-    // Returned (not just called): `main.ts`'s own `_openTableTab` resolves
-    // once its table's first page *and* column info have both landed, and
-    // the engine's `App.drain` only ever waits on a callback's own
-    // returned promise -- dropping it here would leave a caller (a
-    // headless test, `tools/parity-shots`'s own TUI dump) racing a render
-    // that may still be mid-flight against a real `DbService`.
     onActivate: (path: number[]) => {
       if (!isHeaderPath(path)) return options.onActivateTable(path);
     },
@@ -183,12 +248,28 @@ function renderSidebar(options: SidebarOptions) {
     },
   });
   const shown = visibleEntries(options.tables, options.filterQuery).length;
-  const header = TextDisplay([{ spans: [{ text: "ENTITIES", bold: true }, { text: `  ${shown}` }] }], {
-    id: "sidebar:entities",
-    size: options.compact ? 16 : 26,
-    style: options.compact ? undefined : { font_size: HEADING_PT.section },
-  });
-  return Column([filter, header, tree], { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
+  const entities = listHeading("sidebar:entities", "ENTITIES", shown, options.compact);
+  const children: unknown[] = [filter];
+
+  const pinned = pinnedRows(options);
+  if (pinned.length > 0) {
+    const rowHeight = options.compact ? 16 : TREE_ROW_PX;
+    const pinCount = pinnedEntries(options.tables, options.pins).length;
+    children.push(
+      listHeading("sidebar:pinned-heading", "PINNED", pinCount, options.compact),
+      Tree(pinned, {
+        id: "sidebar:pinned",
+        size: Math.min(pinned.length, PINNED_MAX_ROWS) * rowHeight,
+        onToggleExpand: (path: number[]) => options.onTogglePinExpand(path),
+        onActivate: (path: number[]) => options.onActivateTable(path),
+        onContextMenu: (path: number[], position: { x: number; y: number }) => {
+          if (path.length === 1) options.onContextMenu(path[0], position);
+        },
+      }),
+    );
+  }
+  children.push(entities, tree);
+  return Column(children, { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
 }
 
-module.exports = { renderSidebar, SIDEBAR_TABLE_CONTEXT_MENU_ITEMS };
+module.exports = { renderSidebar, sidebarTableMenuItems };
