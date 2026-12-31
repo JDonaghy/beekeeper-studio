@@ -116,7 +116,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                             5 row(s)  14 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -165,7 +165,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
- S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                        [ ↻ ][ + ]
+ S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]                   [ ⇩ ][ ↻ ][ + ]
  Parity Fixture  sqlite                                                                    5 row(s) 
 </pre></details>
       </section>
@@ -216,7 +216,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                             5 row(s)  12 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -233,14 +233,14 @@
  H │ENTITIES┌──────────────────┐                                                                    
    │▾ TBL cu│ View Data        │* from customers                                                    
    │    PK i│ View Structure   │                                                                    
-   │     nam│──────────────────│                                                                    
-   │     ema│ Copy Name        │                                                                    
-   │     cre│──────────────────│                                                                    
-   │▸ TBL or│ SQL: Select Top  │                                                                    
-   │▸ VW rec│──────────────────│                                                                    
+   │     nam│ Export To File   │                                                                    
+   │     ema│──────────────────│                                                                    
+   │     cre│ Copy Name        │                                                                    
+   │▸ TBL or│──────────────────│                                                                    
+   │▸ VW rec│ SQL: Select Top  │                                                                    
+   │        │──────────────────│                                                                    
    │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -266,7 +266,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                             5 row(s)  10 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -366,7 +366,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite  Query Saved                                                5 row(s)  11 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -416,7 +416,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite  Query Saved                                                5 row(s)  17 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -517,6 +517,56 @@
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                   [ Structure ↗ ] 50 ▾   [ &lt; ]1-5 of 5  [ &gt; ]  [ Reset ][ Apply (2) ][ ↻ ][ + ]
  Parity Fixture  sqlite                                                                    5 row(s) 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Export dialog</h2>
+        <p class="setup">The sidebar&#39;s `customers` menu, Export To File: the Export dialog, Advanced Options open.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="export/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="export/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ TABLES             Query #1●                                                                + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    1 select * from customers                                                    
+   │    PK id  integer                                                                              
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
+   │          ╭─ Export customers ───────────────────────────────────────────────────╮              
+   │          │                                                                      │              
+   │          │This will export table rows directly to a file.                       │              
+   │          │You can choose the format and file name.                              │              
+   │          │For tables with many rows, this will run in the background,           │              
+   │          │allowing you to continue to do other work.                            │              
+   │          │ File Name [customers_export.csv                                     ]│              
+   │          │ Format    CSV ▾                                                      │              
+   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│              
+   │          │[ ▾ Advanced Options ]                                                │ ][  Format  ]
+   │          │ Field Delimitor            [,                                       ]│──────────────
+   │          │ Include Header             [x]                                       │─────────────╮
+   │          │ Chunk size                 ┌──────┐                                  │ted_at       │
+   │          │                            │100 +-│                                  │-01-12       │
+   │          │                            └──────┘                                  │-02-03       │
+   │          │ Delete file on abort/error [x]                                       │-02-20       │
+   │          │                                                  Cancel       Run    │-03-01       │
+   │          ╰──────────────────────────────────────────────────────────────────────╯-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 </body>

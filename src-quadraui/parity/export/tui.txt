@@ -1,0 +1,40 @@
+ File  Query  View                                                                                  
+ D │ TABLES             Query #1●                                                                + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    1 select * from customers                                                    
+   │    PK id  integer                                                                              
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
+   │          ╭─ Export customers ───────────────────────────────────────────────────╮              
+   │          │                                                                      │              
+   │          │This will export table rows directly to a file.                       │              
+   │          │You can choose the format and file name.                              │              
+   │          │For tables with many rows, this will run in the background,           │              
+   │          │allowing you to continue to do other work.                            │              
+   │          │ File Name [customers_export.csv                                     ]│              
+   │          │ Format    CSV ▾                                                      │              
+   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│              
+   │          │[ ▾ Advanced Options ]                                                │ ][  Format  ]
+   │          │ Field Delimitor            [,                                       ]│──────────────
+   │          │ Include Header             [x]                                       │─────────────╮
+   │          │ Chunk size                 ┌──────┐                                  │ted_at       │
+   │          │                            │100 +-│                                  │-01-12       │
+   │          │                            └──────┘                                  │-02-03       │
+   │          │ Delete file on abort/error [x]                                       │-02-20       │
+   │          │                                                  Cancel       Run    │-03-01       │
+   │          ╰──────────────────────────────────────────────────────────────────────╯-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+ S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 

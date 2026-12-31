@@ -45,6 +45,7 @@ const HEADER_PATH_BASE = 60_000;
 const SIDEBAR_TABLE_CONTEXT_MENU_ITEMS = [
   { id: "sidebar-ctx:open", label: cell("View Data") },
   { id: "sidebar-ctx:structure", label: cell("View Structure") },
+  { id: "sidebar-ctx:export", label: cell("Export To File") },
   { id: null, label: cell("") },
   { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
   { id: null, label: cell("") },

@@ -54,7 +54,8 @@
 //
 //     tsx main.ts [--tui|--native]
 
-import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
+import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, ExportJob, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
+import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
 import type { Loadable } from "./ui/query-panels.ts";
@@ -98,6 +99,7 @@ const {
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
 const { createStructureTab } = require("./ui/structure.ts");
+const { exportDialogSize, exportDialogTitle, exportRequest, newExportForm, renderExportDialog } = require("./ui/export-dialog.ts");
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
@@ -106,6 +108,9 @@ const { DEFAULT_THEME_ID, THEMES } = require("./ui/themes.generated.ts") as { DE
 const { applyFonts } = require("./ui/fonts.ts");
 const { posToOffset, splitStatements, statementAt } = require("./ui/sql-split.ts");
 const { format: formatSql } = require("sql-formatter");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 
 // tsx hooks plain `require()` of `.ts` files and can wrap CJS
 // `module.exports` in `{ __esModule, default }`, so read the export from
@@ -119,6 +124,19 @@ const TOAST_TICK_INTERVAL = 0.1;
 const TOAST_TICKS = 24;
 /** The single toast id every `_pushToast` call shows -- a newer toast replaces whichever one is still open and restarts its countdown, same convention the example above follows. */
 const TOAST_ID = "toast";
+
+/** One button on a toast: `ToastActionClicked` reports its `id`. */
+interface ToastAction {
+  id: string;
+  label: string;
+  primary?: boolean;
+}
+
+/** The Export dialog's first Output Directory, as Beekeeper starts in the downloads folder: `~/Downloads` when it exists, else the home directory. */
+function defaultExportDirectory(): string {
+  const downloads = path.join(os.homedir(), "Downloads");
+  return fs.existsSync(downloads) ? downloads : os.homedir();
+}
 
 /**
  * Whether `message` (a failed query's own `Error.message`) reads like the
@@ -243,6 +261,21 @@ class BeekeeperQuadraui {
   /** Whether `_confirmClose`'s dialog is open; further closes are ignored until it answers. */
   private _closeConfirmOpen = false;
 
+  /**
+   * Whether the last render was on a terminal's cell grid. The render
+   * context only exists during a render, so a dialog opened from a click or
+   * a menu pick reads this instead.
+   */
+  private _compact = true;
+
+  /** The Export dialog's fields while it is open, else `null`. */
+  exportForm: ExportFormState | null = null;
+  /** The Export dialog's Output Directory: the last one chosen, as Beekeeper remembers it. */
+  exportDirectory: string = defaultExportDirectory();
+  /** Running exports by toast id: the job, the table's name and the file it writes. */
+  exports = new Map<string, { job: ExportJob; name: string; filePath: string; hidden: boolean }>();
+  private _exportSeq = 0;
+
   /** The id of whichever `ui/themes.generated.ts` entry is currently applied -- `DEFAULT_THEME_ID` until the View > Theme menu changes it. */
   themeId: string = DEFAULT_THEME_ID;
 
@@ -299,8 +332,8 @@ class BeekeeperQuadraui {
    * uses) and restarts its countdown; `_onTick` ends it once that
    * countdown reaches zero.
    */
-  private _pushToast(title: string, severity: "Info" | "Success" | "Warning" | "Error"): void {
-    this.app.actions.showOverlay("toast", { id: TOAST_ID, title, severity }, null);
+  private _pushToast(title: string, severity: "Info" | "Success" | "Warning" | "Error", actions: ToastAction[] = []): void {
+    this.app.actions.showOverlay("toast", { id: TOAST_ID, title, severity, actions }, null);
     this.toastTicksLeft = TOAST_TICKS;
   }
 
@@ -726,6 +759,7 @@ class BeekeeperQuadraui {
     if (!table) return;
     if (id === "sidebar-ctx:open") return this._openTableTab([target.index]);
     if (id === "sidebar-ctx:structure") return this._openStructureTab(target.index);
+    if (id === "sidebar-ctx:export") return this._openExportDialog(table.name, table.schema ?? null, null);
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
     if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
@@ -1167,6 +1201,159 @@ class BeekeeperQuadraui {
     this.activeTabIndex = this.tabs.length - 1;
   }
 
+  /** The table footer's Export button: the Export dialog for that table, offering its current filter. */
+  private _onTableExport(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    this._openExportDialog(tab.tableName, tab.schema ?? null, this._tableFilterClauses(tab) ?? null);
+  }
+
+  /** Opens the Export dialog (`ui/export-dialog.ts`) for `table`, with a fresh default file name. */
+  private _openExportDialog(table: string, schema: string | null, filters: FilterClause[] | string | null): void {
+    this.exportForm = newExportForm(table, schema, filters, this.exportDirectory, new Date());
+    this._showExportDialog();
+  }
+
+  /**
+   * Shows the Export dialog for `exportForm`. Its title and height follow
+   * the form (the filtered choice, Advanced Options), and `showDialog`
+   * fixes both when it opens, so a change to either calls this again,
+   * which replaces the open dialog.
+   */
+  private _showExportDialog(): void {
+    const form = this.exportForm;
+    if (!form) return;
+    const compact = this._compact;
+    const handlers = {
+      onChange: (patch: Partial<ExportFormState>) => this._onExportChange(patch),
+      onChooseDirectory: () => this._chooseExportDirectory(),
+      onToggleAdvanced: () => {
+        if (!this.exportForm) return;
+        this.exportForm.advanced = !this.exportForm.advanced;
+        this._showExportDialog();
+      },
+      onSubmit: () => {
+        this.app.closeDialog();
+        this._onExportDialogClose("run");
+      },
+    };
+    this.app.showDialog(new DialogView(() => (this.exportForm ? renderExportDialog(this.exportForm, compact, handlers) : Text(""))), {
+      title: exportDialogTitle(form),
+      buttons: [
+        { id: "cancel", label: "Cancel", is_cancel: true },
+        { id: "run", label: "Run", is_default: true },
+      ],
+      onClose: (id: string) => this._onExportDialogClose(id),
+      ...exportDialogSize(form, compact),
+    });
+  }
+
+  private _onExportChange(patch: Partial<ExportFormState>): void {
+    if (!this.exportForm) return;
+    const retitle = patch.filtered !== undefined && patch.filtered !== this.exportForm.filtered;
+    const resize = patch.formatIdx !== undefined && patch.formatIdx !== this.exportForm.formatIdx && this.exportForm.advanced;
+    Object.assign(this.exportForm, patch);
+    if (retitle || resize) this._showExportDialog();
+  }
+
+  /** The Output Directory's Choose button: a folder picker starting at the current directory. */
+  private _chooseExportDirectory(): Promise<void> {
+    const start = this.exportForm?.directory || this.exportDirectory;
+    return this.native.showFolderDialog({ title: "Choose Directory", initialDir: start }).then((dir: string | null) => {
+      if (dir && this.exportForm) this.exportForm.directory = dir;
+    });
+  }
+
+  /** Run starts the export; Cancel and Escape just close. Run with no file name or directory re-opens the dialog, as Beekeeper keeps Run disabled until both are set. */
+  private _onExportDialogClose(id: string): void {
+    const form = this.exportForm;
+    if (id !== "run" || !form) {
+      this.exportForm = null;
+      return;
+    }
+    const request = exportRequest(form);
+    if (request === null) {
+      this.status = "Choose a file name and an output directory";
+      this._showExportDialog();
+      return;
+    }
+    this.exportForm = null;
+    this.exportDirectory = form.directory.trim();
+    this._startExport(form.table, request);
+  }
+
+  /**
+   * Runs an export in the background, as Beekeeper's ExportManager does: a
+   * toast follows its progress, with Cancel (stop and, by default, delete
+   * the file) and Hide (keep it running out of sight). When it ends, a
+   * toast says so, with Show to open the file's folder.
+   */
+  private _startExport(name: string, request: NonNullable<ReturnType<typeof exportRequest>>): Promise<void> | void {
+    const session = this.session;
+    if (!session) return;
+    this._exportSeq += 1;
+    const id = `export:${this._exportSeq}`;
+    const showProgress = (text: string) => {
+      const entry = this.exports.get(id);
+      if (!entry || entry.hidden) return;
+      this.app.actions.showOverlay(
+        "toast",
+        {
+          id,
+          title: text,
+          severity: "Info",
+          actions: [
+            { id: `${id}:cancel`, label: "Cancel" },
+            { id: `${id}:hide`, label: "Hide", primary: true },
+          ],
+        },
+        null,
+      );
+    };
+    const job = session.exportTable(request, (p) => {
+      const percent = p.total ? Math.min(100, Math.round((p.exported / p.total) * 100)) : null;
+      showProgress(percent !== null ? `(${percent}%) Exporting table '${name}'` : `(${p.exported} rows) Exporting table '${name}'`);
+    });
+    this.exports.set(id, { job, name, filePath: request.filePath, hidden: false });
+    showProgress(`(0%) Exporting table '${name}'`);
+    return job.done.then((outcome) => {
+      this.exports.delete(id);
+      this.app.actions.dismissOverlay(id);
+      if (outcome.status === "completed") {
+        this.status = `Export of ${name} complete`;
+        this._pushToast(this.status, "Success", [{ id: `${id}:show`, label: "Show", primary: true }]);
+        this._exportShowPaths.set(`${id}:show`, request.filePath);
+      } else if (outcome.status === "aborted") {
+        this.status = `${name} export aborted`;
+        this._pushToast(this.status, "Error");
+      } else {
+        this.status = `Export of ${name} failed: ${outcome.error ?? "An unexpected error occurred during export."}`;
+        this._pushToast(this.status, "Error");
+      }
+    });
+  }
+
+  /** Show buttons on finished-export toasts, by button id: the file each reveals. */
+  private _exportShowPaths = new Map<string, string>();
+
+  /** A toast button: an export's Cancel, Hide or Show. */
+  private _onToastAction(actionId: string): void {
+    const show = this._exportShowPaths.get(actionId);
+    if (show !== undefined) {
+      this._exportShowPaths.delete(actionId);
+      this.native.revealInFileManager(show);
+      this.app.actions.dismissOverlay(TOAST_ID);
+      return;
+    }
+    const match = /^(export:\d+):(cancel|hide)$/.exec(actionId);
+    if (!match) return;
+    const entry = this.exports.get(match[1]);
+    if (!entry) return;
+    if (match[2] === "cancel") entry.job.abort();
+    entry.hidden = true;
+    this.app.actions.dismissOverlay(match[1]);
+  }
+
   /**
    * Removes `this.tabs[index]` and keeps `activeTabIndex` pointing at a
    * tab that still exists, without asking: `_closeTab` and its siblings
@@ -1473,7 +1660,7 @@ class BeekeeperQuadraui {
    */
   private _askName(title: string, initial: string, onSave: (name: string) => Promise<void> | void): void {
     let name = initial;
-    const compact = getCurrentCtx()?.cellGrid() ?? true;
+    const compact = this._compact;
     const field = () =>
       TextField(name, {
         id: "name-dialog:name",
@@ -1744,6 +1931,10 @@ class BeekeeperQuadraui {
       else this._onRunMenuPick(id);
       return true;
     }
+    if (event && typeof event === "object" && "ToastActionClicked" in event) {
+      this._onToastAction((event as { ToastActionClicked: string }).ToastActionClicked);
+      return true;
+    }
     const keyPressed = (event as { KeyPressed?: { modifiers?: { ctrl?: boolean } } }).KeyPressed;
     if (this.screen === "workspace" && !this.quickSearchOpen && keyPressed?.modifiers?.ctrl && keyName(event) === "p") {
       this._openQuickSearch();
@@ -1881,6 +2072,7 @@ class BeekeeperQuadraui {
   }
 
   private _view() {
+    this._compact = getCurrentCtx()?.cellGrid() ?? true;
     if (this.screen === "connections") {
       return renderConnectionsScreen({
         connections: this.connections,
@@ -1941,6 +2133,7 @@ class BeekeeperQuadraui {
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
       onTableSelect: (tabId: string, idx: number) => this._onTableSelect(tabId, idx),
       onTableAddRow: (tabId: string) => this._onTableAddRow(tabId),
+      onTableExport: (tabId: string) => this._onTableExport(tabId),
       onTableApply: (tabId: string) => this._onTableApply(tabId),
       onTableReset: (tabId: string) => this._onTableReset(tabId),
       onOpenStructure: (tabId: string) => this._onOpenStructureFromTable(tabId),

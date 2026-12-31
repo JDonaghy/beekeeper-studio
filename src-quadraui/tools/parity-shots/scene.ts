@@ -30,6 +30,21 @@ async function main() {
   // the row itself (`NATIVE_RIGHT_CLICKS` in `quadraui-driver.ts`).
   await driveToScreen(bq, h, screen === "context-menu" ? "workspace" : screen);
   h.close();
+  if (screen === "export") {
+    // A dialog takes its size when it opens, and this one opened headless,
+    // in terminal units. Re-open it after the native window's first
+    // render, which records that it isn't a terminal.
+    const view = bq._view.bind(bq);
+    let reopened = false;
+    bq._view = () => {
+      const tree = view();
+      if (!reopened && !bq._compact) {
+        reopened = true;
+        Promise.resolve().then(() => bq._showExportDialog());
+      }
+      return tree;
+    };
+  }
   bq.app.runNative("Beekeeper (quadraui)");
 }
 
