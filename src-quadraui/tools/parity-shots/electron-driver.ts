@@ -221,6 +221,25 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await sleep(500);
     await page.mouse.move(800, 300);
     await shoot("export");
+
+    // Pinned: customers, then orders, pinned from each row's hover pin button.
+    await page.keyboard.press("Escape");
+    await page.locator(".export-modal").first().waitFor({ state: "hidden", timeout: 5000 });
+    for (const name of ["customers", "orders"]) {
+      const row = page
+        .locator("div.list-item.table-item")
+        .filter({ has: page.locator("span.table-name", { hasText: new RegExp(`^${name}$`) }) })
+        .first();
+      await row.locator("a.list-item-btn").first().hover();
+      // The pin button only shows on hover, by CSS that Playwright doesn't
+      // count as visible; its handler is on mousedown, which a forced click sends.
+      await row.locator(".btn-icon.pin").first().click({ force: true });
+      await sleep(300);
+    }
+    await page.getByText("Pinned").first().waitFor({ timeout: 5000 });
+    await page.mouse.move(800, 300);
+    await sleep(500);
+    await shoot("pinned");
   } finally {
     try {
       await browser?.close();
