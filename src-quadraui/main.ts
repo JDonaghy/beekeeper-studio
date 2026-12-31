@@ -61,7 +61,8 @@ import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-stor
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
-import type { QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
+import type { QueryResultSet, QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
+import type { MenuRect } from "./ui/tabs.ts";
 import type { ThemeEntry } from "./ui/themes.generated.ts";
 
 // Before anything that can load the studio's logger: see console-to-file.ts.
@@ -100,6 +101,12 @@ const {
 } = require("./ui/table-edits.ts");
 const { createStructureTab } = require("./ui/structure.ts");
 const { exportDialogSize, exportDialogTitle, exportRequest, newExportForm, renderExportDialog } = require("./ui/export-dialog.ts");
+const { DOWNLOAD_FORMATS, clipboardContents, downloadContents, downloadFileName, downloadMenuItems, downloadTitle, parseDownloadItem } = require("./ui/result-download.ts");
+
+/** A context menu's anchor for a toolbar menu button: the button's bottom-left corner, so the menu opens under it. */
+function menuAnchor(rect: MenuRect): { x: number; y: number } {
+  return { x: rect.x, y: rect.y + rect.height };
+}
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");
 const { renderMenuBar } = require("./ui/menubar.ts");
@@ -1833,35 +1840,55 @@ class BeekeeperQuadraui {
   }
 
   /**
-   * The Run button's own chevron (`MenuButton`): opens the "Run current"/
-   * "Run selection" dropdown as a `"context_menu"` overlay -- a
-   * `MenuButton`'s own `menu` field paints nothing on its own, see
-   * `ui/tabs.ts`'s own doc on `renderQueryToolbar`. Each item's own id is
-   * handled in `_onEditorKey`'s `ContextMenuItemActivated` branch once it's
-   * picked.
-   *
-   * `ToolbarStrip.onMenu` (`ToolbarEvent::MenuRequested` on the wire) hands
-   * back only the `MenuButton`'s own id, no position or rect, and
-   * `QuiApp.widgetState` has no bounds lookup for any widget kind -- there
-   * is no real anchor this method can compute from the data the library
-   * gives it (see `ui/tabs.ts`'s own gap list; JDonaghy/quadraui#3647).
-   * A `"context_menu"` overlay's `anchor` argument is mandatory --
-   * `showOverlay` raises `InvalidDescriptorError` for `null` -- so
-   * `{ x: 0, y: 0 }` is the only value this call can pass; it is a
-   * known-wrong placeholder (the dropdown paints at the surface's
-   * top-left, over the menu bar, not under the chevron), not a chosen
-   * position, and should be replaced with a real anchor once the library
-   * exposes one.
+   * The Run button's chevron (`MenuButton`): opens the "Run current"/"Run
+   * selection" dropdown under it as a `"context_menu"` overlay, since a
+   * `MenuButton`'s own `menu` paints nothing on its own. Each item's id is
+   * handled in `_onEditorKey`'s `ContextMenuItemActivated` branch.
    */
-  private _onRunMenu(tabId: string): void {
-    this.app.actions.showOverlay(
-      "context_menu",
-      { items: runMenuItems(tabId) },
-      // Placeholder anchor: `ToolbarStrip.onMenu` passes no rect, so the
-      // dropdown opens at the surface's top-left, not under the chevron.
-      // TODO(JDonaghy/quadraui#3647): pass the chevron's rect once onMenu carries it.
-      { x: 0, y: 0 },
-    );
+  private _onRunMenu(tabId: string, rect: MenuRect): void {
+    this.app.actions.showOverlay("context_menu", { items: runMenuItems(tabId) }, menuAnchor(rect));
+  }
+
+  /** The results footer's Download button: Beekeeper's Download menu, under the button. */
+  private _onDownloadMenu(tabId: string, rect: MenuRect): void {
+    this.app.actions.showOverlay("context_menu", { items: downloadMenuItems(tabId) }, menuAnchor(rect));
+  }
+
+  /** The active result of query tab `tabId`, the one its Download menu acts on. */
+  private _activeResult(tabId: string): { tab: QueryTab; result: QueryResultSet } | null {
+    const tab = this.tabs.find((t) => t.id === tabId);
+    if (!tab || tab.kind !== "query") return null;
+    const result = tab.results[tab.activeResultIndex] ?? tab.results[0];
+    return result ? { tab, result } : null;
+  }
+
+  /** A Download menu pick: save the active result as a file through a save dialog, or copy it to the clipboard. */
+  private async _onDownloadPick(pick: NonNullable<ReturnType<typeof parseDownloadItem>>): Promise<void> {
+    const found = this._activeResult(pick.tabId);
+    if (!found) return;
+    const { tab, result } = found;
+    if (pick.action === "copy") {
+      const text = await clipboardContents(result, pick.format);
+      if (text !== null) await this._copyToClipboard(text, "Copied results to the clipboard");
+      return;
+    }
+    const savedTitle = tab.savedQueryId !== null ? tab.title : null;
+    const title = downloadTitle(savedTitle);
+    const name = downloadFileName(title, pick.format, new Date());
+    const format = DOWNLOAD_FORMATS.find((f: { key: string }) => f.key === pick.format);
+    const target = await this.native.showFileSaveDialog({
+      title: "Save results",
+      initialDir: this.exportDirectory,
+      initialFilename: name,
+      filters: [[format.filter, [pick.format]]],
+    });
+    if (target === null) return;
+    try {
+      fs.writeFileSync(target, await downloadContents(result, pick.format, title));
+      this.status = `Saved ${path.basename(target)}`;
+    } catch (err) {
+      this.status = `Couldn't save ${path.basename(target)}: ${(err as Error).message}`;
+    }
   }
 
   /** A click on the results area's own per-statement tab strip (`ui/tabs.ts`'s `renderResultsArea`), for a multi-statement run. */
@@ -1928,6 +1955,7 @@ class BeekeeperQuadraui {
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
       else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
+      else if (parseDownloadItem(id)) this._onDownloadPick(parseDownloadItem(id)!);
       else this._onRunMenuPick(id);
       return true;
     }
@@ -2114,7 +2142,8 @@ class BeekeeperQuadraui {
       onRowsRequested: (tabId: string, start: number, count: number) => this._onTableRowsRequested(tabId, start, count),
       onSort: (tabId: string, col: number, ascending: boolean) => this._onTableSort(tabId, col, ascending),
       onToolbarAction: (tabId: string, actionId: string) => this._onToolbarAction(tabId, actionId),
-      onRunMenu: (tabId: string) => this._onRunMenu(tabId),
+      onRunMenu: (tabId: string, rect: MenuRect) => this._onRunMenu(tabId, rect),
+      onDownloadMenu: (tabId: string, rect: MenuRect) => this._onDownloadMenu(tabId, rect),
       onResultActivate: (tabId: string, index: number) => this._onResultActivate(tabId, index),
       onResultContextMenu: (tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }) =>
         this._onResultContextMenu(tabId, resultIndex, idx, position),

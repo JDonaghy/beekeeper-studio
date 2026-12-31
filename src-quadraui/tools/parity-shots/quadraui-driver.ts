@@ -3,8 +3,8 @@
 //
 // Each screen is its own process: `scene.ts <screen>` drives a fresh shell to
 // that screen in-process (by widget id and text, see `scenes.ts`) and only
-// then opens the native window. The one exception is the context menu, which
-// needs a real right-click (`NATIVE_RIGHT_CLICKS`).
+// then opens the native window. The exceptions are the menus, which need a
+// real click to open where their anchor painted (`NATIVE_CLICKS`).
 // Every process runs on a throwaway `Xvfb` display sized to the window, with
 // `HOME` pointed at a temp directory, so neither the operator's screen nor
 // their real app db is touched.
@@ -27,13 +27,15 @@ const WINDOW_TITLE = "Beekeeper (quadraui)";
 const BLANK_PNG_MAX_BYTES = 8000;
 
 /**
- * Screens finished with a real right-click in the native window, at a point
- * in window pixels: the sidebar's `customers` row, as the workspace capture
- * places it. Re-measure from `parity/workspace/quadraui.png` if the
- * sidebar's layout moves that row.
+ * Screens finished with a real click in the native window, at a point in
+ * window pixels, with mouse button 1 (left) or 3 (right): the sidebar's
+ * `customers` row and the results footer's Download button, as the
+ * workspace capture places them. Re-measure from
+ * `parity/workspace/quadraui.png` if the layout moves either.
  */
-const NATIVE_RIGHT_CLICKS: Partial<Record<ScreenId, [number, number]>> = {
-  "context-menu": [130, 150],
+const NATIVE_CLICKS: Partial<Record<ScreenId, [number, number, number]>> = {
+  "context-menu": [130, 150, 3],
+  "download-menu": [1218, 758, 1],
 };
 
 /**
@@ -77,9 +79,9 @@ export async function captureQuadraui(log: (msg: string) => void): Promise<void>
         await placeWindow(xvfb.display, windowId, WINDOW_WIDTH, WINDOW_HEIGHT);
         const outFile = path.join(screenDir(screen.id), "quadraui.png");
         await captureSettled(xvfb.display, windowId, outFile);
-        const rightClick = NATIVE_RIGHT_CLICKS[screen.id];
-        if (rightClick) {
-          await click(xvfb.display, windowId, rightClick[0], rightClick[1], 3);
+        const nativeClick = NATIVE_CLICKS[screen.id];
+        if (nativeClick) {
+          await click(xvfb.display, windowId, nativeClick[0], nativeClick[1], nativeClick[2]);
           await captureSettled(xvfb.display, windowId, outFile);
         }
       } finally {
