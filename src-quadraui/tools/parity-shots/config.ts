@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export" | "download-menu";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -101,6 +101,13 @@ export const SCREENS: ScreenDef[] = [
     id: "export",
     title: "Export dialog",
     setup: "The sidebar's `customers` menu, Export To File: the Export dialog, Advanced Options open.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "download-menu",
+    title: "Results Download menu",
+    setup: "Workspace, with the query results' Download menu open.",
     quadraui: true,
     electron: true,
   },

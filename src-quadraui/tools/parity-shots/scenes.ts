@@ -78,6 +78,11 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
   if (screen === "connections") return;
   await toWorkspace(bq, h);
   if (screen === "workspace") return;
+  if (screen === "download-menu") {
+    h.clickText("Download");
+    h.refresh();
+    return;
+  }
   if (screen === "table-tab" || screen === "table-editing" || screen === "close-confirm") {
     h.find({ id: "sidebar:tree" }).row({ index: 0 }).activate();
     await settle(bq, h);

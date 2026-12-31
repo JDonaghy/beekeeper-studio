@@ -140,6 +140,14 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await page.mouse.move(800, 300);
     await shoot("workspace");
 
+    // Download menu: the query results' Download button, its menu open.
+    await page.getByRole("button", { name: "Download" }).first().click();
+    await page.getByText("Download as CSV").first().waitFor({ timeout: 5000 });
+    await sleep(300);
+    await shoot("download-menu");
+    await page.keyboard.press("Escape");
+    await page.getByText("Download as CSV").first().waitFor({ state: "hidden", timeout: 5000 });
+
     // Quick search over the workspace.
     await page.keyboard.press("Control+p");
     await page.getByPlaceholder("Quick Search").waitFor({ timeout: 5000 });

@@ -22,13 +22,6 @@
 //   (needs #3394);
 // - there's no autocomplete popup yet (needs #3837; autocomplete behaviour
 //   itself is a separate concern from this tab's own layout);
-// - the Run chevron's `ToolbarEvent::MenuRequested` (wire.d.ts's own
-//   `_ToolbarEventMenuRequested`) carries only the `MenuButton`'s `id`, no
-//   position or rect -- confirmed at the wire level, not just missing JS
-//   bindings -- and `QuiApp.widgetState` has no bounds field for any
-//   widget kind either, so nothing in the library can tell `main.ts`'s own
-//   `_onRunMenu` where the chevron actually painted, and the dropdown opens
-//   at the surface's top-left (JDonaghy/quadraui#3647; see `_onRunMenu`).
 // - a results `Table`'s `ContextMenuRequested` (`TableOptions.
 //   onContextMenu`) carries the right-clicked row's index and nothing
 //   else -- no column, and `onClick`'s own `RowClicked` carries no column
@@ -60,6 +53,7 @@ const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
   require("@quadraui/node/app");
 const { cell, hexColor } = require("./util.ts");
+const { downloadMenuItems } = require("./result-download.ts");
 const {
   displayRowAt,
   displayWindowStart,
@@ -175,10 +169,21 @@ function createTableTab(id: string, tableName: string, schema: string | null, en
   };
 }
 
+/** A toolbar menu button's painted bounds, surface-absolute, as `ToolbarStrip`'s `onMenu` reports them. */
+export interface MenuRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** A query tab's own toolbar handlers, every one of them already scoped to `tab.id` by `renderTabsArea`. */
 interface QueryTabHandlers {
   onToolbarAction: (tabId: string, actionId: string) => void;
-  onRunMenu: (tabId: string) => void;
+  /** The Run chevron's menu was requested; `rect` is the chevron's painted bounds. */
+  onRunMenu: (tabId: string, rect: MenuRect) => void;
+  /** The results footer's Download menu was requested; `rect` is the button's painted bounds. */
+  onDownloadMenu: (tabId: string, rect: MenuRect) => void;
   onResultActivate: (tabId: string, index: number) => void;
   /**
    * A right-click on a results grid, query tab or table tab alike --
@@ -296,7 +301,7 @@ function renderQueryToolbar(tab: QueryTab, handlers: QueryTabHandlers) {
       size: "content",
       valign: "Center",
       onClick: (id: string) => handlers.onToolbarAction(tab.id, id),
-      onMenu: () => handlers.onRunMenu(tab.id),
+      onMenu: (_id: string, rect: MenuRect) => handlers.onRunMenu(tab.id, rect),
     },
   );
 }
@@ -364,9 +369,35 @@ function renderQueryError(message: string) {
  * for a multi-statement script -- Beekeeper's own result-selector dropdown
  * reshaped as a tab strip, which this shell already has a widget for.
  */
+/**
+ * The results' footer: the Download menu at its right, where
+ * `QueryEditorStatusBar.vue` puts it under Beekeeper's results. The row
+ * count and query time it also shows are on the window's status bar.
+ */
+function renderResultsFooter(tab: QueryTab, handlers: QueryTabHandlers) {
+  const compact = getCurrentCtx()?.cellGrid() ?? true;
+  return Row(
+    [
+      Text("", { size: "1fr" }),
+      ToolbarStrip([{ MenuButton: { id: `${tab.id}:download-menu`, label: "Download", menu: downloadMenuItems(tab.id) } }], {
+        id: `${tab.id}:results-footer`,
+        size: "content",
+        valign: "Center",
+        onMenu: (_id: string, rect: MenuRect) => handlers.onDownloadMenu(tab.id, rect),
+      }),
+    ],
+    { size: toolbarRowHeight(), padding: compact ? undefined : { x: 8 } },
+  );
+}
+
+/** The results area: the result grid, or a tab per statement's result, with the Download footer under it. */
 function renderResultsArea(tab: QueryTab, handlers: QueryTabHandlers) {
   if (tab.error) return renderQueryError(tab.error);
   if (tab.results.length === 0) return renderEmptyResults();
+  return Column([resultsContent(tab, handlers), renderResultsFooter(tab, handlers)], { size: "EqualShare" });
+}
+
+function resultsContent(tab: QueryTab, handlers: QueryTabHandlers) {
   if (tab.results.length === 1) {
     const result = tab.results[0];
     return renderResultTable(tab, result, 0, handlers);
