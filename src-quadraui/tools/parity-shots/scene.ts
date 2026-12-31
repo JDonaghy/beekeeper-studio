@@ -27,8 +27,9 @@ async function main() {
   // The harness's right-click carries terminal cell coordinates, which the
   // native window would read as pixels and open the menu in its corner, so
   // the native window opens on the workspace and the driver right-clicks
-  // the row itself (`NATIVE_RIGHT_CLICKS` in `quadraui-driver.ts`).
-  await driveToScreen(bq, h, screen === "context-menu" ? "workspace" : screen);
+  // the row itself (`NATIVE_CLICKS` in `quadraui-driver.ts`). The Download
+  // menu is the same, clicked on its button.
+  await driveToScreen(bq, h, screen === "context-menu" || screen === "download-menu" ? "workspace" : screen);
   h.close();
   if (screen === "export") {
     // A dialog takes its size when it opens, and this one opened headless,

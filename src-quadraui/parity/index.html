@@ -114,9 +114,9 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                                                           │
- S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 
 </pre></details>
       </section>
 
@@ -216,7 +216,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 
 </pre></details>
       </section>
 
@@ -264,9 +264,9 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                                                           │
- S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  3 ms 
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -364,9 +364,9 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                                                           │
- S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -414,9 +414,9 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                                                           │
- S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -564,9 +564,59 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
-   │                   │                                                                           │
- S │                   ╰───────────────────────────────────────────────────────────────────────────╯
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
  Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Results Download menu</h2>
+        <p class="setup">Workspace, with the query results&#39; Download menu open.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="download-menu/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="download-menu/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ TABLES             Query #1●                                                                + 
+ Q │[Filter          ]                                                                              
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers    1 select * from customers                                                    
+   │    PK id  integer                                                                              
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                            [  Save  │  Run  ][  ▾ ][  Format  ]
+   │                   ─────────────────────────────────────────────────────────────────────────────
+   │                   ╭───────────────────────────────────────────────────────────────────────────╮
+   │                   │    │ id  │ name               │ email                  │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                        ┌──────────────────────────────────┐
+   │                   │                                        │ Download as CSV                  │
+   │                   │                                        │ Download as Excel                │
+   │                   │                                        │ Download as JSON                 │
+   │                   │                                        │ Download as Markdown             │
+   │                   │                                        │──────────────────────────────────│
+   │                   │                                        │ Copy to Clipboard (TSV / Excel)  │
+   │                   ╰────────────────────────────────────────│ Copy to Clipboard (JSON)         │
+ S │                                                            │ Copy to Clipboard (Markdown)     │
+ Parity Fixture  sqlite                                         └──────────────────────────────────┘
 </pre></details>
       </section>
 </body>
