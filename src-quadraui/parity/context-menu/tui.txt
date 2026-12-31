@@ -4,14 +4,14 @@
  H │ENTITIES┌──────────────────┐                                                                    
    │▾ TBL cu│ View Data        │* from customers                                                    
    │    PK i│ View Structure   │                                                                    
-   │     nam│──────────────────│                                                                    
-   │     ema│ Copy Name        │                                                                    
-   │     cre│──────────────────│                                                                    
-   │▸ TBL or│ SQL: Select Top  │                                                                    
-   │▸ VW rec│──────────────────│                                                                    
+   │     nam│ Export To File   │                                                                    
+   │     ema│──────────────────│                                                                    
+   │     cre│ Copy Name        │                                                                    
+   │▸ TBL or│──────────────────│                                                                    
+   │▸ VW rec│ SQL: Select Top  │                                                                    
+   │        │──────────────────│                                                                    
    │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -37,4 +37,4 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  6 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 

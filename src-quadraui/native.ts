@@ -3,7 +3,7 @@
 // clipboard round-trip, not just type-shape compatibility) — this is the
 // same mapping, trimmed to what main.ts actually uses.
 //
-// showFileOpenDialog wraps `QuiAppActions.showFileOpenDialog` (quadraui's
+// showFileOpenDialog and showFolderDialog wrap `QuiAppActions.showFileOpenDialog`/`showFolderDialog` (quadraui's
 // deferred-queue twin of the file-open dialog, safe to call from inside a
 // registered button-click handler -- the direct `QuiApp.showFileOpenDialog`
 // would raise `ReentrantCallError` there) in a Promise, so main.ts's Browse
@@ -21,6 +21,8 @@ interface QuiAppFileDialogs {
     filters: Array<[string, string[]]> | null,
     callback: (path: unknown) => unknown,
   ): void;
+  showFolderDialog(title: string | null, initialDir: string | null, callback: (path: unknown) => unknown): void;
+  revealInFileManager(path: string): void;
 }
 
 interface NativeServices {
@@ -30,6 +32,10 @@ interface NativeServices {
   };
   /** Resolves with the chosen path, or `null` if the dialog was cancelled. */
   showFileOpenDialog(options?: { title?: string; initialDir?: string; filters?: Array<[string, string[]]> }): Promise<string | null>;
+  /** Resolves with the chosen directory, or `null` if the dialog was cancelled. */
+  showFolderDialog(options?: { title?: string; initialDir?: string }): Promise<string | null>;
+  /** Shows `path` in the system file manager, as Electron's `shell.showItemInFolder` does. */
+  revealInFileManager(path: string): void;
 }
 
 function createNativeServices(app: QuiAppClipboard, actions: QuiAppFileDialogs): NativeServices {
@@ -51,6 +57,16 @@ function createNativeServices(app: QuiAppClipboard, actions: QuiAppFileDialogs):
           resolve((path as string | null | undefined) ?? null);
         });
       });
+    },
+    showFolderDialog(options = {}): Promise<string | null> {
+      return new Promise((resolve) => {
+        actions.showFolderDialog(options.title ?? null, options.initialDir ?? null, (path) => {
+          resolve((path as string | null | undefined) ?? null);
+        });
+      });
+    },
+    revealInFileManager(path: string): void {
+      actions.revealInFileManager(path);
     },
   };
 }

@@ -284,3 +284,43 @@ test("applyChanges inserts and deletes in one transaction, and applies none of t
     assert.deepEqual(keyed.rows, [["1"], ["4"], ["5"]]);
   });
 });
+
+test("exportTable writes each format through Beekeeper's exporters, honouring a filter", async () => {
+  await withSchemaFixture(async (session) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-export-"));
+    try {
+      const base = { table: "widgets", chunkSize: 2, deleteOnAbort: true };
+      const progress: { exported: number; total: number | null }[] = [];
+      const csv = path.join(dir, "w.csv");
+      const outcome = await session.exportTable(
+        { ...base, format: "csv", filePath: csv, outputOptions: { header: true, delimiter: "," } },
+        (p) => progress.push(p),
+      ).done;
+      assert.deepEqual(outcome, { status: "completed", exported: 3 });
+      assert.equal(fs.readFileSync(csv, "utf8"), "id,name,price\n1,nut,0.5\n2,bolt,0.75\n3,washer,0.1\n");
+      assert.ok(progress.length >= 2, "progress after each chunk");
+      assert.equal(progress[progress.length - 1].exported, 3);
+
+      const json = path.join(dir, "w.json");
+      await session.exportTable({ ...base, format: "json", filePath: json, outputOptions: { prettyprint: false }, filters: [{ field: "price", type: ">", value: "0.2" }] }).done;
+      assert.deepEqual(JSON.parse(fs.readFileSync(json, "utf8")).map((r: { name: string }) => r.name), ["nut", "bolt"]);
+
+      const jsonl = path.join(dir, "w.jsonl");
+      await session.exportTable({ ...base, format: "jsonl", filePath: jsonl, outputOptions: {}, filters: "name = 'bolt'" }).done;
+      assert.deepEqual(fs.readFileSync(jsonl, "utf8").trim().split("\n").map((l: string) => JSON.parse(l).name), ["bolt"]);
+
+      const sql = path.join(dir, "w.sql");
+      await session.exportTable({ ...base, format: "sql", filePath: sql, outputOptions: { createTable: false, schema: false, preserveColumnOrder: true } }).done;
+      assert.match(fs.readFileSync(sql, "utf8"), /insert into `widgets` \(`id`, `name`, `price`\) values \(1, 'nut', 0\.5\)/);
+
+      // A table that doesn't exist fails with the driver's message and leaves no file.
+      const missing = path.join(dir, "missing.csv");
+      const failed = await session.exportTable({ ...base, table: "nope", format: "csv", filePath: missing, outputOptions: { header: true, delimiter: "," } }).done;
+      assert.equal(failed.status, "error");
+      assert.match(failed.error!, /no such table/i);
+      assert.equal(fs.existsSync(missing), false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

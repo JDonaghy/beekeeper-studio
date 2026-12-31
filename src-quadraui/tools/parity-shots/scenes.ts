@@ -104,6 +104,25 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     await settle(bq, h);
     return;
   }
+  if (screen === "export") {
+    // A fixed folder, so the snapshot names no real home directory.
+    bq.exportDirectory = "/tmp/exports";
+    h.rightClickText("TBL customers");
+    await settle(bq, h);
+    h.clickText("Export To File");
+    for (let i = 0; i < 100 && !h.screen().includes("Export customers"); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      h.refresh();
+    }
+    // A fixed name instead of the timestamped default, so the snapshot doesn't change on every run.
+    bq.exportForm.fileName = "customers_export.csv";
+    h.clickText("Advanced Options");
+    for (let i = 0; i < 100 && !h.screen().includes("Chunk size"); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      h.refresh();
+    }
+    return;
+  }
   if (screen === "context-menu") {
     // The sidebar row's label; a bare "customers" would also match the
     // query text in the editor.

@@ -456,6 +456,8 @@ interface TableTabHandlers {
   /** The grid's selection moved to display row `idx`. */
   onSelect: (idx: number) => void;
   onAddRow: () => void;
+  /** The footer's Export button: the Export dialog for this table, offering its current filter. */
+  onExport: () => void;
   onApply: () => Promise<void> | void;
   onReset: () => void;
 }
@@ -642,8 +644,19 @@ function renderTablePagingFooter(tab: TableTab, handlers: TableTabHandlers) {
       Button(">", { id: `${tab.id}:footer:next`, size: buttonWidth(">"), variant: "Ghost", disabled: atEnd, tooltip: "Next page", onClick: () => handlers.onPageNext() }),
       Text("", { size: "EqualShare" }),
       ...renderEditingControls(tab, handlers),
-      // On a terminal, Beekeeper's refresh icon rather than the word, so the
-      // footer still fits with Reset and Apply showing.
+      // On a terminal, icons rather than words for Export and Refresh, and no
+      // Export while Reset and Apply show, so the footer fits in 100 columns.
+      ...(compact && pendingCount(tab.pending) > 0
+        ? []
+        : [
+            Button(compact ? "\u21e9" : "Export", {
+              id: `${tab.id}:footer:export`,
+              size: buttonWidth(compact ? "\u21e9" : "Export"),
+              variant: "Ghost",
+              tooltip: "Export to file",
+              onClick: () => handlers.onExport(),
+            }),
+          ]),
       Button(compact ? "\u21bb" : "Refresh", {
         id: `${tab.id}:footer:refresh`,
         size: buttonWidth(compact ? "\u21bb" : "Refresh"),
@@ -766,6 +779,7 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onRefresh: (tabId: string) => Promise<void> | void;
   onTableSelect: (tabId: string, idx: number) => void;
   onTableAddRow: (tabId: string) => void;
+  onTableExport: (tabId: string) => void;
   onTableApply: (tabId: string) => Promise<void> | void;
   onTableReset: (tabId: string) => void;
   /** Opens (or reveals) the Structure tab for a table tab's table. */
@@ -817,6 +831,7 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
             onSelect: (idx: number) => handlers.onTableSelect(tab.id, idx),
             onAddRow: () => handlers.onTableAddRow(tab.id),
+            onExport: () => handlers.onTableExport(tab.id),
             onApply: () => handlers.onTableApply(tab.id),
             onReset: () => handlers.onTableReset(tab.id),
           }, colors)

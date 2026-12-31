@@ -10,6 +10,10 @@ import type {
   ConnectionSpec,
   DbService,
   DbSession,
+  ExportJob,
+  ExportOutcome,
+  ExportProgress,
+  ExportRequest,
   FilterClause,
   QueryResult,
   SelectTopOptions,
@@ -319,6 +323,78 @@ async function selectTop(
   return { columns, rows, rowCount: rows.length, totalRows: Number(totalRows) };
 }
 
+/**
+ * `ExportRequest.filters` normalised the way `selectTop` does it: a blank raw
+ * string or an empty clause list means the whole table.
+ */
+async function exportFilters(filters: ExportRequest["filters"]): Promise<string | FilterClause[]> {
+  if (typeof filters === "string") return filters.trim() ? filters : [];
+  return (await filterUtils()).normalizeFilters(filters ?? []);
+}
+
+/** The constructor every Beekeeper exporter (`@/lib/export`) shares. */
+type ExporterClass = new (
+  filePath: string,
+  connection: unknown,
+  table: { name: string; schema?: string; entityType: "table" },
+  query: string,
+  queryName: string,
+  filters: string | FilterClause[],
+  options: { chunkSize: number; deleteOnAbort: boolean },
+  outputOptions: unknown,
+  managerNotify: boolean,
+) => {
+  status: string;
+  error: Error | null;
+  countExported: number;
+  onProgress(cb: (p: { totalRecords: number; countExported: number }) => void): void;
+  exportToFile(): Promise<void>;
+  abort(): void;
+};
+
+/**
+ * Runs one of Beekeeper's own exporters (`@/lib/export`, the GPL code its
+ * Export dialog uses): it streams the table through
+ * `selectTopStream` in `chunkSize` rows and writes each chunk to the file.
+ * The exporter never throws; it records an error on itself, and deletes the
+ * file on an abort or error when `deleteOnAbort` is set.
+ */
+function exportTable(client: unknown, request: ExportRequest, onProgress?: (progress: ExportProgress) => void): ExportJob {
+  let aborted = false;
+  let exporter: InstanceType<ExporterClass> | null = null;
+  const run = async (): Promise<ExportOutcome> => {
+    const formats: Record<ExportRequest["format"], ExporterClass> = await import("@/lib/export/index.ts").then((m) => ({
+      csv: m.CsvExporter,
+      json: m.JsonExporter,
+      jsonl: m.JsonLineExporter,
+      sql: m.SqlExporter,
+    }));
+    const filters = await exportFilters(request.filters);
+    const table = { name: request.table, schema: request.schema ?? undefined, entityType: "table" as const };
+    const options = { chunkSize: request.chunkSize, deleteOnAbort: request.deleteOnAbort };
+    const Exporter = formats[request.format];
+    // JSON Lines has no output options, so its constructor takes one argument fewer.
+    exporter =
+      request.format === "jsonl"
+        ? new (Exporter as unknown as new (...args: unknown[]) => InstanceType<ExporterClass>)(request.filePath, client, table, "", "", filters, options, false)
+        : new Exporter(request.filePath, client, table, "", "", filters, options, request.outputOptions, false);
+    exporter.onProgress((p) => onProgress?.({ exported: p.countExported, total: p.totalRecords >= 0 ? p.totalRecords : null }));
+    if (aborted) exporter.abort();
+    await exporter.exportToFile();
+    const exported = exporter.countExported;
+    if (exporter.status === "completed") return { status: "completed", exported };
+    if (exporter.status === "aborted") return { status: "aborted", exported };
+    return { status: "error", exported, error: exporter.error?.message ?? "Export failed" };
+  };
+  return {
+    done: run().catch((err: Error) => ({ status: "error" as const, exported: 0, error: err.message })),
+    abort: () => {
+      aborted = true;
+      exporter?.abort();
+    },
+  };
+}
+
 function createLocalDbService(): DbService {
   return {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
@@ -339,6 +415,7 @@ function createLocalDbService(): DbService {
         applyChanges: async (changes: TableChanges) => {
           await client.applyChanges(changes);
         },
+        exportTable: (request: ExportRequest, onProgress?: (progress: ExportProgress) => void) => exportTable(client, request, onProgress),
         close: () => client.disconnect(),
       };
     },

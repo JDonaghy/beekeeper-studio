@@ -163,6 +163,58 @@ export interface TableChanges {
   deletes: { table: string; schema?: string; primaryKeys: PrimaryKeyValue[] }[];
 }
 
+/** The file formats a table export writes: Beekeeper's `csv`, `json`, `jsonl` (JSON Lines) and `sql` exporters. */
+export type ExportFormat = "csv" | "json" | "jsonl" | "sql";
+
+/**
+ * Format-specific options, as Beekeeper's export forms set them: `header`
+ * and `delimiter` for CSV, `prettyprint` for JSON, and `createTable`,
+ * `schema` and `preserveColumnOrder` for SQL. A format ignores the others.
+ */
+export interface ExportOutputOptions {
+  header?: boolean;
+  delimiter?: string;
+  prettyprint?: boolean;
+  createTable?: boolean;
+  schema?: boolean;
+  preserveColumnOrder?: boolean;
+}
+
+/** One table export: which rows, which format, and where the file goes. */
+export interface ExportRequest {
+  table: string;
+  schema?: string | null;
+  /** Only the rows these match, as in `SelectTopOptions.filters`; omitted for the whole table. */
+  filters?: FilterClause[] | string;
+  format: ExportFormat;
+  /** The file to write, replacing any file already there. */
+  filePath: string;
+  /** Rows read from the database at a time. */
+  chunkSize: number;
+  /** Whether a cancelled or failed export deletes the partly written file. */
+  deleteOnAbort: boolean;
+  outputOptions: ExportOutputOptions;
+}
+
+/** How far an export has got: rows written, and the total when the database reports one. */
+export interface ExportProgress {
+  exported: number;
+  total: number | null;
+}
+
+/** How an export ended. `error` is the driver's or file system's message. */
+export interface ExportOutcome {
+  status: "completed" | "aborted" | "error";
+  exported: number;
+  error?: string;
+}
+
+/** A running export: `done` settles (never rejects) when it ends; `abort` stops it after the current chunk. */
+export interface ExportJob {
+  done: Promise<ExportOutcome>;
+  abort(): void;
+}
+
 /** An open connection. A remote implementation backs this with a session id. */
 export interface DbSession {
   /** Runs `sql`; a script with several statements yields one result each. */
@@ -177,6 +229,8 @@ export interface DbSession {
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   /** Applies a table tab's pending edits in one transaction; rejects, with nothing applied, if any of them fails. */
   applyChanges(changes: TableChanges): Promise<void>;
+  /** Streams `request.table`'s rows to `request.filePath`, reporting progress after each chunk. */
+  exportTable(request: ExportRequest, onProgress?: (progress: ExportProgress) => void): ExportJob;
   close(): Promise<void>;
 }
 

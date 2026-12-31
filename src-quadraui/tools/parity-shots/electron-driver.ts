@@ -200,6 +200,19 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await page.getByText("You will lose unsaved changes").first().waitFor({ timeout: 5000 });
     await sleep(500);
     await shoot("close-confirm");
+
+    // Export: the sidebar's customers menu, Export To File, Advanced Options open.
+    await page.keyboard.press("Escape");
+    await page.getByText("You will lose unsaved changes").first().waitFor({ state: "hidden", timeout: 5000 });
+    await page.locator('a.nav-item[title="Database"]').click();
+    await sidebarTable(page, "customers").click({ button: "right" });
+    await page.getByText("Export To File").first().click();
+    await page.locator(".export-modal").getByText("Advanced Options").waitFor({ timeout: 5000 });
+    await page.locator(".export-modal").getByText("Advanced Options").click();
+    await page.locator(".export-modal").getByText("Chunk size").waitFor({ timeout: 5000 });
+    await sleep(500);
+    await page.mouse.move(800, 300);
+    await shoot("export");
   } finally {
     try {
       await browser?.close();
