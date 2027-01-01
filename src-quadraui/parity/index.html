@@ -116,7 +116,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  6 ms 
 </pre></details>
       </section>
 
@@ -216,7 +216,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  3 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -266,7 +266,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  2 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 
 </pre></details>
       </section>
 
@@ -366,7 +366,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -416,7 +416,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -566,7 +566,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  3 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -666,7 +666,57 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  3 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+</pre></details>
+      </section>
+
+      <section>
+        <h2>Closing the window with unsaved tabs</h2>
+        <p class="setup">Workspace with an unsaved query tab, then the window&#39;s close control: the confirmation before it closes.</p>
+        <div class="shots">
+          <figure><figcaption>Electron</figcaption><img src="window-close/electron.png" alt="Electron"></figure>
+          <figure><figcaption>quadraui</figcaption><img src="window-close/quadraui.png" alt="quadraui"></figure>
+        </div>
+        <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
+ D │ TABLES             Query #1●                                                                + 
+ Q │[Filter          ] 1 select * from customers                                                    
+ H │ENTITIES  3                                                                                     
+   │▾ TBL customers                                                                                 
+   │    PK id  integer                                                                              
+   │     name     text                                                                              
+   │     email    text                                                                              
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
+   │▸ VW recent_orders                                                                              
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                     ╭─ Close this window? ───────────────────────────╮                         
+   │                     │                                                │                         
+   │                     │You have 1 unsaved tab. Are you sure?           │                         
+   │                     │                                                │ Run  ][  ▾ ][  Format  ]
+   │                   ──│ [ ] Don&#39;t show this again                      │─────────────────────────
+   │                   ╭─│                   Cancel         Close Window  │────────────────────────╮
+   │                   │ ╰────────────────────────────────────────────────╯     │ created_at       │
+   │                   │  1 │ 1   │ Ada Lovelace       │ ada@example.com        │ 2026-01-12       │
+   │                   │  2 │ 2   │ Alan Turing        │ alan@example.com       │ 2026-02-03       │
+   │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
+   │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
+   │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   │                                                                           │
+   │                   ╰───────────────────────────────────────────────────────────────────────────╯
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite                                                              5 row(s)  5 ms 
 </pre></details>
       </section>
 </body>

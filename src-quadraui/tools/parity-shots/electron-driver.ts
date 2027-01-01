@@ -78,6 +78,8 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
         DISPLAY: xvfb.display,
         HOME: workDir,
         TEST_MODE: "1",
+        // Test mode turns window close listeners off unless this is set.
+        BKS_TEST_WINDOW_CLOSE_LISTENERS: "1",
         ELECTRON_DISABLE_SANDBOX: "1",
         GTK_THEME: "Adwaita:dark",
       },
@@ -240,6 +242,20 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     await page.mouse.move(800, 300);
     await sleep(500);
     await shoot("pinned");
+
+    // Closing the window with an unsaved query tab (the saved "Customer
+    // list", edited): the confirmation. Last, since Close Window would end
+    // the app.
+    await page.locator(".tab-title", { hasText: "Customer list" }).first().click();
+    await page.locator("#tab-0").getByRole("textbox").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" ");
+    await sleep(300);
+    await page.evaluate(() => window.close());
+    await page.getByText("Close this window?").first().waitFor({ timeout: 5000 });
+    await sleep(500);
+    await page.mouse.move(800, 300);
+    await shoot("window-close");
   } finally {
     try {
       await browser?.close();

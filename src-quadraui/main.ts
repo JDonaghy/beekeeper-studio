@@ -12,7 +12,8 @@
 // `ui/table-edits.ts`, `_onTable*`), a status bar (connection name/type,
 // row count, query time) and
 // a menu bar (just the entries that already work: New Tab, Run, Quit,
-// View > Toggle Sidebar, View > Theme).
+// View > Toggle Sidebar, View > Theme, View > Confirm Before Closing
+// Unsaved Tabs).
 //
 // Four overlays sit on top of that chrome:
 // - Quick Search (Ctrl+P, `ui/quicksearch.ts`) swaps the whole body for a
@@ -26,6 +27,8 @@
 //   (`isConnectionLostError`) -- that needs a decision, not just a notice;
 // - a dialog asks for a query's name the first time it is saved
 //   (`_askName`, built on `App.showDialog`);
+// - closing the window or File > Quit with unsaved tabs asks "Close this
+//   window?" first (`_onWindowClose`), unless the user turned that off;
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
 //   (Open/Copy Name/Pin/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
@@ -59,6 +62,7 @@ import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
 import type { Pin, PinScope, PinStore } from "./services/pin-store.ts";
+import type { SettingsStore } from "./services/settings-store.ts";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
@@ -72,11 +76,13 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { Component, keyInfo, keyName, ShellApp, Text, TextField } = require("@quadraui/node/app");
+const { Checkbox, Column, Component, keyInfo, keyName, Row, ShellApp, Text, TextField } = require("@quadraui/node/app");
 const { getCurrentCtx } = require("@quadraui/node");
 const { renderSidebar, sidebarTableMenuItems } = require("./ui/sidebar.ts");
 const { pinMatches } = require("./services/pin-store.ts");
 const { createMemoryPinStore } = require("./services/memory-pin-store.ts");
+const { createMemorySettingsStore } = require("./services/memory-settings-store.ts");
+const { DONT_CONFIRM_WINDOW_CLOSE } = require("./services/settings-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
@@ -217,6 +223,10 @@ class BeekeeperQuadraui {
   queryStore: QueryStore;
   /** Where a saved connection's pins are kept. */
   pinStore: PinStore;
+  /** Where user settings are read from and saved. */
+  settingsStore: SettingsStore;
+  /** Whether closing the window with unsaved tabs asks first: Beekeeper's "Confirm Before Closing Unsaved Tabs", the inverse of its `dontConfirmWindowClose` setting. */
+  confirmWindowClose = true;
   /** Where an unsaved connection's pins are kept: in memory, fresh on each connect, so they last until it disconnects, as in Beekeeper. */
   private _sessionPins: PinStore = createMemoryPinStore();
   session: DbSession | null = null;
@@ -232,7 +242,7 @@ class BeekeeperQuadraui {
   /** Saved connections connected to successfully this session, most recent first -- `ui/connections.ts`'s own Recent list. Session-only: there's no persisted "used connections" store yet. */
   recentConnections: ConnectionSummary[] = [];
   form: ConnectionFormState = blankForm();
-  /** Resolves once the initial saved-connections list has loaded -- tests await this before driving the connections screen. */
+  /** Resolves once the initial saved-connections list and settings have loaded -- tests await this before driving the connections screen. */
   ready: Promise<void>;
 
   tables: TableInfo[] = [];
@@ -279,6 +289,9 @@ class BeekeeperQuadraui {
   /** Whether `_confirmClose`'s dialog is open; further closes are ignored until it answers. */
   private _closeConfirmOpen = false;
 
+  /** Whether the "Close this window?" dialog is open; further window closes are ignored until it answers. */
+  private _windowCloseOpen = false;
+
   /**
    * Whether the last render was on a terminal's cell grid. The render
    * context only exists during a render, so a dialog opened from a click or
@@ -305,8 +318,16 @@ class BeekeeperQuadraui {
   // connection store does too. A caller that injects its own connection
   // store (every test does) gets an in-memory query store unless it passes
   // one, so a headless run never writes queries into the user's own app db.
-  // `pinStore` follows the same rule.
-  constructor(width = 100, height = 40, db?: DbService, connectionStore?: ConnectionStore, queryStore?: QueryStore, pinStore?: PinStore) {
+  // `pinStore` and `settingsStore` follow the same rule.
+  constructor(
+    width = 100,
+    height = 40,
+    db?: DbService,
+    connectionStore?: ConnectionStore,
+    queryStore?: QueryStore,
+    pinStore?: PinStore,
+    settingsStore?: SettingsStore,
+  ) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
     this.queryStore =
@@ -315,14 +336,17 @@ class BeekeeperQuadraui {
         ? require("./services/memory-query-store.ts").createMemoryQueryStore()
         : require("./services/local-query-store.ts").createLocalQueryStore());
     this.pinStore = pinStore ?? (connectionStore ? createMemoryPinStore() : require("./services/local-pin-store.ts").createLocalPinStore());
+    this.settingsStore =
+      settingsStore ?? (connectionStore ? createMemorySettingsStore() : require("./services/local-settings-store.ts").createLocalSettingsStore());
     this.app = new ShellApp(width, height, {
       view: () => this._view(),
       onEvent: (event: unknown) => this._onEditorKey(event),
+      onWindowClose: () => this._onWindowClose(),
       onTick: () => this._onTick(),
       tickInterval: TOAST_TICK_INTERVAL,
       shell: {
         config: shellConfig(),
-        titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId),
+        titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId, this.confirmWindowClose),
         statusBarView: () => this._statusBarView(),
         sidebarView: () => this._sidebarView(),
         onShellEvent: (event: unknown) => this._onShellEvent(event),
@@ -332,7 +356,7 @@ class BeekeeperQuadraui {
     this._applyTheme(this.themeId);
     applyFonts(this.app.qui);
     this._newTab();
-    this.ready = this._loadConnections();
+    this.ready = Promise.all([this._loadConnections(), this._loadSettings()]).then(() => undefined);
   }
 
   /** Looks `id` up in `ui/themes.generated.ts`'s `THEMES` and pushes it onto the backend via `qui.setTheme` -- a no-op (bar the id update) for an id that isn't there, same "ignore, don't throw" contract `_onMenuActivate`'s other branches follow. */
@@ -369,6 +393,83 @@ class BeekeeperQuadraui {
   // too: @quadraui/node awaits a promise returned from an `on*` callback
   // and re-renders when it settles, and `App.drain()` (used by the tests)
   // waits on exactly those promises.
+
+  /** Reads the settings the shell uses; a store that fails keeps the defaults. */
+  private _loadSettings(): Promise<void> {
+    return this.settingsStore
+      .getBool(DONT_CONFIRM_WINDOW_CLOSE, false)
+      .then((dontConfirm) => {
+        this.confirmWindowClose = !dontConfirm;
+      })
+      .catch(() => undefined);
+  }
+
+  /** View > Confirm Before Closing Unsaved Tabs, and the close dialog's "Don't show this again": saved as Beekeeper's `dontConfirmWindowClose`. */
+  private _setConfirmWindowClose(enabled: boolean): Promise<void> {
+    this.confirmWindowClose = enabled;
+    return this.settingsStore.setBool(DONT_CONFIRM_WINDOW_CLOSE, !enabled).catch((err: Error) => {
+      this.status = `Settings Error: ${err.message}`;
+      this._pushToast(this.status, "Error");
+    });
+  }
+
+  /**
+   * The window's close control (and File > Quit, through `_quit`). With
+   * unsaved tabs and the confirm turned on, it keeps the window open and
+   * asks "Close this window?", as Beekeeper's `CoreTabs.handleWindowClose`
+   * does; Close Window then quits. Returns whether the close was vetoed.
+   */
+  private _onWindowClose(): boolean {
+    if (this._windowCloseOpen) return true;
+    const unsaved = this.tabs.filter(tabIsDirty).length;
+    if (!this.confirmWindowClose || unsaved === 0) return false;
+    this._showWindowCloseDialog(unsaved);
+    return true;
+  }
+
+  /** File > Quit: quits now unless `_onWindowClose` asks first. */
+  private _quit(): void {
+    if (!this._onWindowClose()) this.app.quit();
+  }
+
+  /** Beekeeper's "Close this window?" dialog: the unsaved count, a "Don't show this again" checkbox, and Cancel/Close Window. */
+  private _showWindowCloseDialog(unsaved: number): void {
+    let dontAskAgain = false;
+    const compact = this._compact;
+    const message = `You have ${unsaved} unsaved ${unsaved === 1 ? "tab" : "tabs"}. Are you sure?`;
+    // Layout pixels: a terminal row is 16 and a column 8.
+    const [line, check, gap] = compact ? [16, 16, 16] : [20, 26, 12];
+    const content = () =>
+      Column(
+        [
+          Text(message, { size: line }),
+          Row(
+            [
+              Checkbox(dontAskAgain, { id: "window-close:dont-ask", size: compact ? 32 : 24, onChange: (value: boolean) => (dontAskAgain = value) }),
+              Text("Don't show this again", { size: "1fr", valign: "Center" }),
+            ],
+            { size: check, gap: 8 },
+          ),
+        ],
+        { gap },
+      );
+    this._windowCloseOpen = true;
+    this.app.showDialog(new DialogView(content), {
+      title: "Close this window?",
+      buttons: [
+        { id: "cancel", label: "Cancel", is_cancel: true },
+        { id: "close", label: "Close Window", is_default: true },
+      ],
+      onClose: (id: string) => {
+        this._windowCloseOpen = false;
+        if (id !== "close") return;
+        const saved = dontAskAgain ? this._setConfirmWindowClose(false) : Promise.resolve();
+        return saved.then(() => this.app.quit());
+      },
+      width: compact ? 50 : 420,
+      height: compact ? 3 : line + gap + check,
+    });
+  }
 
   private _loadConnections(): Promise<void> {
     return this.connectionStore
@@ -1983,7 +2084,8 @@ class BeekeeperQuadraui {
     if (itemId === "menu:new-tab") this._newTab();
     else if (itemId === "menu:run") this._runTab(this.activeTabIndex);
     else if (itemId === "menu:quick-search") this._openQuickSearch();
-    else if (itemId === "menu:quit") this.app.quit();
+    else if (itemId === "menu:quit") this._quit();
+    else if (itemId === "menu:view:confirm-window-close") return this._setConfirmWindowClose(!this.confirmWindowClose);
     else if (itemId === "menu:view:toggle-sidebar") this.sidebarVisible = !this.sidebarVisible;
     else if (itemId.startsWith("menu:theme:")) {
       // `qui.setTheme` raises `ReentrantCallError` called straight from a
