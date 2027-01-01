@@ -119,9 +119,16 @@ const { createStructureTab } = require("./ui/structure.ts");
 const { exportDialogSize, exportDialogTitle, exportRequest, newExportForm, renderExportDialog } = require("./ui/export-dialog.ts");
 const { DOWNLOAD_FORMATS, clipboardContents, downloadContents, downloadFileName, downloadMenuItems, downloadTitle, parseDownloadItem } = require("./ui/result-download.ts");
 
-/** A context menu's anchor for a toolbar menu button: the button's bottom-left corner, so the menu opens under it. */
-function menuAnchor(rect: MenuRect): { x: number; y: number } {
-  return { x: rect.x, y: rect.y + rect.height };
+/**
+ * A context menu's anchor for a toolbar menu button: the button's rect, so the
+ * menu opens under it, or above it when there is no room below, and never
+ * covers it. The rect is one cell taller at each end because quadraui places
+ * the menu's items against the anchor and paints its border ring one cell
+ * outside them, which would otherwise land on the button's own row
+ * (JDonaghy/quadraui: context menu border ring overlaps a rect anchor).
+ */
+function menuAnchor(rect: MenuRect): { x: number; y: number; width: number; height: number } {
+  return { x: rect.x, y: rect.y - 1, width: rect.width, height: rect.height + 2 };
 }
 const { QUICK_SEARCH_ID, renderQuickSearch } = require("./ui/quicksearch.ts");
 const { renderStatusBar } = require("./ui/statusbar.ts");

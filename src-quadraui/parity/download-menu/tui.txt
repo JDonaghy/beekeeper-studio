@@ -26,8 +26,6 @@
    │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
    │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
    │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
-   │                   │                                                                           │
-   │                   │                                                                           │
    │                   │                                        ┌──────────────────────────────────┐
    │                   │                                        │ Download as CSV                  │
    │                   │                                        │ Download as Excel                │
@@ -35,6 +33,8 @@
    │                   │                                        │ Download as Markdown             │
    │                   │                                        │──────────────────────────────────│
    │                   │                                        │ Copy to Clipboard (TSV / Excel)  │
-   │                   ╰────────────────────────────────────────│ Copy to Clipboard (JSON)         │
- S │                                                            │ Copy to Clipboard (Markdown)     │
- Parity Fixture  sqlite                                         └──────────────────────────────────┘
+   │                   │                                        │ Copy to Clipboard (JSON)         │
+   │                   │                                        │ Copy to Clipboard (Markdown)     │
+   │                   ╰────────────────────────────────────────└──────────────────────────────────┘
+ S │                                                                                  [ Download ▾ ]
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 

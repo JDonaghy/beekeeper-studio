@@ -82,28 +82,35 @@ async function pick(bq: any, h: any, label: string) {
   h.refresh();
 }
 
-test("the Download menu opens under its button, in the results footer", async () => {
+test("the Download menu opens above its button in the results footer, and leaves the button showing", async () => {
   await withResults(async (_bq, h) => {
     const button = locate(h, "Download");
     assert.ok(button, "Download shows under the results");
     h.clickText("Download");
     h.refresh();
-    const item = locate(h, "Download as CSV");
-    assert.ok(item, "the menu opened");
-    // The footer sits at the bottom, so the menu opens over the results, near the button.
-    assert.ok(Math.abs(item.row - button.row) <= 10, `menu row ${item.row} near button row ${button.row}`);
-    assert.ok(Math.abs(item.col - button.col) <= 30, `menu col ${item.col} near button col ${button.col}`);
+    const first = locate(h, "Download as CSV");
+    const last = locate(h, "Copy to Clipboard (TSV / Excel)");
+    assert.ok(first && last, "the menu opened");
+    // The footer sits at the bottom, so the menu flips above the button.
+    assert.ok(last.row < button.row, `menu's last item row ${last.row} above button row ${button.row}`);
+    assert.ok(button.row - first.row <= 10, `menu row ${first.row} near button row ${button.row}`);
+    assert.ok(Math.abs(first.col - button.col) <= 30, `menu col ${first.col} near button col ${button.col}`);
+    const lines: string[] = h.screen().split("\n");
+    assert.equal(lines[button.row].slice(button.col, button.col + "Download".length), "Download", "the button isn't covered");
   });
 });
 
-test("the Run chevron's menu opens under the chevron, not at the window's corner", async () => {
+test("the Run chevron's menu opens under the chevron, not over it", async () => {
   await withResults(async (_bq, h) => {
     const chevron = locate(h, "\u25be");
+    assert.ok(chevron, "the Run chevron shows");
     h.clickText("\u25be");
     h.refresh();
     const item = locate(h, "Run current");
     assert.ok(item, "the menu opened");
-    assert.ok(item.row > 1 && Math.abs(item.row - chevron.row) <= 3, `menu row ${item.row} near chevron row ${chevron.row}`);
+    assert.ok(item.row > chevron.row && item.row - chevron.row <= 3, `menu row ${item.row} just under chevron row ${chevron.row}`);
+    const lines: string[] = h.screen().split("\n");
+    assert.equal(lines[chevron.row][chevron.col], "\u25be", "the chevron isn't covered");
   });
 });
 
