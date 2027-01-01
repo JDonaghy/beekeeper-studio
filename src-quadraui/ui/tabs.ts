@@ -22,20 +22,14 @@
 //   spaces top-level `ToolbarStrip` items, not a `Group`'s own children
 //   (needs #3394);
 // - there's no autocomplete popup yet (needs #3837; autocomplete behaviour
-//   itself is a separate concern from this tab's own layout);
-// - a results `Table`'s `ContextMenuRequested` (`TableOptions.
-//   onContextMenu`) carries the right-clicked row's index and nothing
-//   else -- no column, and `onClick`'s own `RowClicked` carries no column
-//   either -- so "Copy Value" below can't target the cell the user
-//   actually clicked, only a fixed column of the row they clicked (see
-//   `resultContextMenuItems`'s own doc).
+//   itself is a separate concern from this tab's own layout).
 //
 // A right-click on a results row (either a query's own result `Table` or
 // a table tab's grid) opens the same two-item menu real Beekeeper's
 // Tabulator-backed grid shows on a cell: Copy Value, Copy Row. Both item
 // ids are fixed strings, same reasoning as `ui/sidebar.ts`'s own table
 // context menu -- `main.ts`'s own `_onResultContextMenu`/
-// `_onResultContextPick` stash which row (and, for a multi-statement
+// `_onResultContextPick` stash which cell (and, for a multi-statement
 // query tab, which result) the menu opened for in `_contextMenuTarget`.
 //
 // A `Row` sibling of a `Column` defaults to an equal share of the leftover
@@ -159,6 +153,7 @@ function createTableTab(id: string, tableName: string, schema: string | null, en
     pending: emptyPendingChanges(),
     selectedRow: null,
     editing: null,
+    cursorCol: null,
     windowStart: 0,
     rowCount: null,
     sortCol: null,
@@ -196,16 +191,17 @@ interface QueryTabHandlers {
    * query run (`QueryTab.results`' own index), or `-1` for a table tab's
    * grid (`TableTab.rows` has no "which result" concept of its own, one
    * grid per tab). `idx` is that `Table`'s own `ContextMenuRequested` row
-   * index.
+   * index, and `col` the right-clicked column's index into the result's
+   * columns, or `null` for the row-number column.
    */
-  onResultContextMenu: (tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }) => void;
+  onResultContextMenu: (tabId: string, resultIndex: number, idx: number, col: number | null, position: { x: number; y: number }) => void;
 }
 
 /**
  * The results-row context menu's own two items -- fixed ids, same
- * reasoning as `ui/sidebar.ts`'s own `sidebarTableMenuItems`.
- * "Copy Value" is only as precise as the row/column the host reports:
- * see this file's own top doc for why that's a row, not a cell, here.
+ * reasoning as `ui/sidebar.ts`'s own `sidebarTableMenuItems`. "Copy
+ * Value" copies the right-clicked cell, or the row's first column when
+ * the click landed on the row numbers.
  */
 function resultContextMenuItems() {
   return [
@@ -215,13 +211,16 @@ function resultContextMenuItems() {
 }
 
 /**
- * A table tab's row menu: the results menu's copy items, then Beekeeper's
- * row actions (`TableTable.vue`'s `rowActionsMenu`), dimmed when the table
+ * A table tab's cell menu: Set as NULL, dimmed when the cell can't be
+ * edited, then the results menu's copy items, then Beekeeper's row
+ * actions (`TableTable.vue`'s `rowActionsMenu`), dimmed when the table
  * can't be edited.
  */
-function tableRowContextMenuItems(editable: boolean) {
+function tableRowContextMenuItems(editable: boolean, cellEditable = false) {
   const disabled = !editable;
   return [
+    { id: "table-ctx:set-null", label: cell("Set as NULL"), detail: cell("Backspace"), disabled: !cellEditable },
+    { id: null, label: cell("") },
     ...resultContextMenuItems(),
     { id: null, label: cell("") },
     { id: "table-ctx:add-row", label: cell("Add row"), detail: cell("Ctrl+N"), disabled },
@@ -347,7 +346,8 @@ function renderResultTable(tab: QueryTab, result: QueryResultSet, resultIndex: n
     onColumnResized: (_col: number, overrides: (number | null)[]) => {
       result.columnOverrides = overrides;
     },
-    onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, resultIndex, idx, position),
+    onContextMenu: (idx: number, position: { x: number; y: number }, col?: number) =>
+      handlers.onResultContextMenu(tab.id, resultIndex, idx, dataColumn(col), position),
   });
 }
 
@@ -487,8 +487,10 @@ interface TableTabHandlers {
   onPagePrev: () => Promise<void> | void;
   onPageNext: () => Promise<void> | void;
   onRefresh: () => Promise<void> | void;
-  /** A right-click on the table tab's grid; `idx` is the row's display index (`ui/table-edits.ts`). */
-  onContextMenu: (idx: number, position: { x: number; y: number }) => void;
+  /** A right-click on the table tab's grid; `idx` is the row's display index (`ui/table-edits.ts`) and `col` its `TableTab.columns` index, `null` on the row numbers. */
+  onContextMenu: (idx: number, col: number | null, position: { x: number; y: number }) => void;
+  /** The grid's column cursor moved to `col`, a `TableTab.columns` index (`null` on the row numbers). */
+  onColumnFocus: (col: number | null) => void;
   /** The grid's selection moved to display row `idx`. */
   onSelect: (idx: number) => void;
   /** F2 on a cell: `idx` is its display row and `col` its `TableTab.columns` index. */
@@ -729,6 +731,11 @@ function tintRow(row: GridRow, bg: unknown) {
   for (const c of row.cells) for (const span of c.spans) span.bg = bg;
 }
 
+/** A results grid's column as an index into its data columns: column 0 is the row numbers, and it (or no column) is `null`. */
+function dataColumn(col: number | undefined): number | null {
+  return col === undefined || col < 1 ? null : col - 1;
+}
+
 /** Gives one cell of `row` the background `bg`. */
 function tintCell(row: GridRow, col: number, bg: unknown) {
   for (const span of row.cells[col]?.spans ?? []) span.bg = bg;
@@ -818,7 +825,8 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers, colors
     onColumnResized: (_col: number, overrides: (number | null)[]) => {
       tab.columnOverrides = overrides;
     },
-    onContextMenu: handlers.onContextMenu,
+    onContextMenu: (idx: number, position: { x: number; y: number }, col?: number) => handlers.onContextMenu(idx, dataColumn(col), position),
+    onColumnFocus: (col: number) => handlers.onColumnFocus(dataColumn(col)),
   });
   const filterBar = renderFilterBar(tab, handlers);
   return Column([...(filterBar ? [filterBar] : []), grid, renderTablePagingFooter(tab, handlers)], { size: "EqualShare" });
@@ -843,6 +851,7 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onPageNext: (tabId: string) => Promise<void> | void;
   onRefresh: (tabId: string) => Promise<void> | void;
   onTableSelect: (tabId: string, idx: number) => void;
+  onTableColumnFocus: (tabId: string, col: number | null) => void;
   onTableEditRequest: (tabId: string, idx: number, col: number) => void;
   onTableEditStart: (tabId: string, idx: number, col: number, edit: CellEditState) => void;
   onTableEditChange: (tabId: string, edit: CellEditState) => void;
@@ -898,7 +907,9 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onPageNext: () => handlers.onPageNext(tab.id),
             onRefresh: () => handlers.onRefresh(tab.id),
             onOpenStructure: () => handlers.onOpenStructure(tab.id),
-            onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
+            onContextMenu: (idx: number, col: number | null, position: { x: number; y: number }) =>
+              handlers.onResultContextMenu(tab.id, -1, idx, col, position),
+            onColumnFocus: (col: number | null) => handlers.onTableColumnFocus(tab.id, col),
             onSelect: (idx: number) => handlers.onTableSelect(tab.id, idx),
             onEditRequest: (idx: number, col: number) => handlers.onTableEditRequest(tab.id, idx, col),
             onEditStart: (idx: number, col: number, edit: CellEditState) => handlers.onTableEditStart(tab.id, idx, col, edit),

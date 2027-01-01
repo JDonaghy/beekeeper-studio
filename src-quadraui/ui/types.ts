@@ -90,6 +90,8 @@ export interface TableTab {
   selectedRow: number | null;
   /** The cell being edited in place, or `null`: its display row, its `columns` index, and the edit's text and caret (`Table`'s `editing`). */
   editing: { row: number; col: number; edit: CellEditState } | null;
+  /** The grid's column cursor, a `columns` index, or `null` before one is reported or on the row numbers: with `selectedRow`, the cell Backspace sets to NULL. */
+  cursorCol: number | null;
   /** Absolute index of `rows[0]` in the table's full row set. */
   windowStart: number;
   /** Total row count as the driver reports it (post-filter, once a filter is active); `null` before the first page lands. */
