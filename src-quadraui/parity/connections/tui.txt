@@ -3,22 +3,22 @@
  Q │[Filter                 ] Parity Fixture                                                        
  H │                          Connection Type                                                       
    │SAVED  1                   SQLite ▾                                                             
-   │▶ SQ Parity Fixture─────╮ Database File                                                         
-   ││                       │ [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
-   ││                       │                                                                       
-   ││                       │                                                  [ Test ] [ Connect ] 
-   ││                       │                                                                       
-   ││                       │ Save Connection                                                       
-   ││                       │ [Parity Fixture                                                     ] 
-   ││                       │  [  Save Passwords                                [ Remove ] [ Save ] 
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   │╰───────────────────────╯                                                                       
+   │▶ SQ Parity Fixture       Database File                                                         
+   │                          [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   │                                                                                                
+   │                                                                           [ Test ] [ Connect ] 
+   │                                                                                                
+   │                          Save Connection                                                       
+   │                          [Parity Fixture                                                     ] 
+   │                           [  Save Passwords                                [ Remove ] [ Save ] 
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
    │RECENT  0                                                                                       
    │                                                                                                
    │                                                                                                

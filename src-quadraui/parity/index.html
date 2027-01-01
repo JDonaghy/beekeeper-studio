@@ -32,22 +32,22 @@
  Q │[Filter                 ] Parity Fixture                                                        
  H │                          Connection Type                                                       
    │SAVED  1                   SQLite ▾                                                             
-   │▶ SQ Parity Fixture─────╮ Database File                                                         
-   ││                       │ [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
-   ││                       │                                                                       
-   ││                       │                                                  [ Test ] [ Connect ] 
-   ││                       │                                                                       
-   ││                       │ Save Connection                                                       
-   ││                       │ [Parity Fixture                                                     ] 
-   ││                       │  [  Save Passwords                                [ Remove ] [ Save ] 
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   ││                       │                                                                       
-   │╰───────────────────────╯                                                                       
+   │▶ SQ Parity Fixture       Database File                                                         
+   │                          [/home/john/src/beekeeper-quadraui-parity/src-quadrau][ Choose File ] 
+   │                                                                                                
+   │                                                                           [ Test ] [ Connect ] 
+   │                                                                                                
+   │                          Save Connection                                                       
+   │                          [Parity Fixture                                                     ] 
+   │                           [  Save Passwords                                [ Remove ] [ Save ] 
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
+   │                                                                                                
    │RECENT  0                                                                                       
    │                                                                                                
    │                                                                                                
@@ -79,16 +79,15 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES  3                                                                                     
-   │▾ TBL customers    1 select * from customers                                                    
+   │▾ TBL customers                                                                                 
    │    PK id  integer                                                                              
    │     name     text                                                                              
    │     email    text                                                                              
    │     created… text                                                                              
    │▸ TBL orders                                                                                    
    │▸ VW recent_orders                                                                              
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -114,9 +113,10 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  3 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  4 ms 
 </pre></details>
       </section>
 
@@ -129,16 +129,16 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●  customers×                                                   + 
- Q │[Filter          ]                                                                              
- H │ENTITIES  3                                                                                     
-   │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
-   │    PK id  integer ╭───────────────────────────────────────────────────────────────────────────╮
-   │     name     text │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
-   │     email    text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
-   │     created… text │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
-   │▸ TBL orders       │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
-   │▸ VW recent_orders │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
-   │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+ Q │[Filter          ] [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
+ H │ENTITIES  3        ╭───────────────────────────────────────────────────────────────────────────╮
+   │▾ TBL customers    │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
+   │    PK id  integer │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
+   │     name     text │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
+   │     email    text │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
+   │     created… text │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
+   │▸ TBL orders       │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │▸ VW recent_orders │                                                                           │
+   │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
@@ -216,7 +216,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -229,9 +229,9 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES┌──────────────────┐                                                                    
-   │▾ TBL cu│ View Data        │* from customers                                                    
+   │▾ TBL cu│ View Data        │                                                                    
    │    PK i│ View Structure   │                                                                    
    │     nam│ Export To File   │                                                                    
    │     ema│──────────────────│                                                                    
@@ -242,7 +242,6 @@
    │        │──────────────────│                                                                    
    │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -264,9 +263,10 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  2 ms 
 </pre></details>
       </section>
 
@@ -279,14 +279,14 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●  orders×                                                      + 
- Q │[Filter          ]                                                                              
- H │ENTITIES  3                                                                                     
-   │▾ TBL customers                 [  Columns  │  Indexes  │  Relations  │  Triggers  ]            
-   │    PK id  integer  Name         │ Type     │ Nullable  │ Default Value  │ Extra  │ Comment  │  
-   │     name     text  id           │ INTEGER  │ ✓         │ (NULL)         │        │          │  
-   │     email    text  customer_id  │ INTEGER  │           │ (NULL)         │        │          │  
-   │     created… text  total_cents  │ INTEGER  │           │ (NULL)         │        │          │  
-   │▸ TBL orders        status       │ TEXT     │           │ (NULL)         │        │          │  
+ Q │[Filter          ]              [  Columns  │  Indexes  │  Relations  │  Triggers  ]            
+ H │ENTITIES  3         Name         │ Type     │ Nullable  │ Default Value  │ Extra  │ Comment  │  
+   │▾ TBL customers     id           │ INTEGER  │ ✓         │ (NULL)         │        │          │  
+   │    PK id  integer  customer_id  │ INTEGER  │           │ (NULL)         │        │          │  
+   │     name     text  total_cents  │ INTEGER  │           │ (NULL)         │        │          │  
+   │     email    text  status       │ TEXT     │           │ (NULL)         │        │          │  
+   │     created… text                                                                              
+   │▸ TBL orders                                                                                    
    │▸ VW recent_orders                                                                              
    │                                                                                                
    │                                                                                                
@@ -329,9 +329,8 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ SAVED QUERIES      Customer list×                                                           + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │▶ QRY Customer li…                                                                              
-   │                   1 select * from customers                                                    
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -364,9 +363,10 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  5 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -379,9 +379,8 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ HISTORY            Customer list×                                                           + 
- Q │ [ ] Show all                                                                                   
+ Q │ [ ] Show all      1 select * from customers                                                    
  H │  QRY select * fr…                                                                              
-   │                   1 select * from customers                                                    
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -414,9 +413,10 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -429,17 +429,17 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●  customers●                                                   + 
- Q │[Filter          ]                                                                              
- H │ENTITIES  3                                                                                     
-   │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
-   │    PK id  integer ╭───────────────────────────────────────────────────────────────────────────╮
-   │     name     text │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
-   │     email    text │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
-   │     created… text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
-   │▸ TBL orders       │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
-   │▸ VW recent_orders │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
-   │                   │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
-   │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+ Q │[Filter          ] [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
+ H │ENTITIES  3        ╭───────────────────────────────────────────────────────────────────────────╮
+   │▾ TBL customers    │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
+   │    PK id  integer │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
+   │     name     text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
+   │     email    text │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
+   │     created… text │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
+   │▸ TBL orders       │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
+   │▸ VW recent_orders │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │                   │                                                                           │
+   │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
@@ -479,17 +479,17 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●  customers●                                                   + 
- Q │[Filter          ]                                                                              
- H │ENTITIES  3                                                                                     
-   │▾ TBL customers    [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
-   │    PK id  integer ╭───────────────────────────────────────────────────────────────────────────╮
-   │     name     text │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
-   │     email    text │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
-   │     created… text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
-   │▸ TBL orders       │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
-   │▸ VW recent_orders │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
-   │                   │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
-   │                   │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+ Q │[Filter          ] [ Raw ] id ▾          equals ▾                [Enter Value   ][ + ][ Filter ]
+ H │ENTITIES  3        ╭───────────────────────────────────────────────────────────────────────────╮
+   │▾ TBL customers    │    │ 🔑id INTEGER   │ name TEXT          │ email TEXT             │ creat │
+   │    PK id  integer │  + │ NULL           │ NULL               │ NULL                   │ NULL  │
+   │     name     text │  1 │ 1              │ Ada Lovelace       │ ada@example.com        │ 2026… │
+   │     email    text │  2 │ 2              │ Alan Turing        │ alan@example.com       │ 2026… │
+   │     created… text │  3 │ 3              │ Grace Hopper       │ grace@example.com      │ 2026… │
+   │▸ TBL orders       │  4 │ 4              │ Katherine Johnson  │ katherine@example.com  │ 2026… │
+   │▸ VW recent_orders │  5 │ 5              │ Margaret Hamilton  │ margaret@example.com   │ 2026… │
+   │                   │                                                                           │
+   │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
@@ -529,9 +529,9 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES  3                                                                                     
-   │▾ TBL customers    1 select * from customers                                                    
+   │▾ TBL customers                                                                                 
    │    PK id  integer                                                                              
    │     name     text                                                                              
    │     email    text                                                                              
@@ -546,16 +546,16 @@
    │          │allowing you to continue to do other work.                            │              
    │          │ File Name [customers_export.csv                                     ]│              
    │          │ Format    CSV ▾                                                      │              
-   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│              
-   │          │[ ▾ Advanced Options ]                                                │ ][  Format  ]
-   │          │ Field Delimitor            [,                                       ]│──────────────
-   │          │ Include Header             [x]                                       │─────────────╮
-   │          │ Chunk size                 ┌──────┐                                  │ted_at       │
-   │          │                            │100 +-│                                  │-01-12       │
-   │          │                            └──────┘                                  │-02-03       │
-   │          │ Delete file on abort/error [x]                                       │-02-20       │
-   │          │                                                  Cancel       Run    │-03-01       │
-   │          ╰──────────────────────────────────────────────────────────────────────╯-03-14       │
+   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│ ][  Format  ]
+   │          │[ ▾ Advanced Options ]                                                │──────────────
+   │          │ Field Delimitor            [,                                       ]│─────────────╮
+   │          │ Include Header             [x]                                       │ted_at       │
+   │          │ Chunk size                 ┌──────┐                                  │-01-12       │
+   │          │                            │100 +-│                                  │-02-03       │
+   │          │                            └──────┘                                  │-02-20       │
+   │          │ Delete file on abort/error [x]                                       │-03-01       │
+   │          │                                                  Cancel       Run    │-03-14       │
+   │          ╰──────────────────────────────────────────────────────────────────────╯             │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
@@ -566,7 +566,7 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
 </pre></details>
       </section>
 
@@ -579,16 +579,15 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES  3                                                                                     
-   │▾ TBL customers    1 select * from customers                                                    
+   │▾ TBL customers                                                                                 
    │    PK id  integer                                                                              
    │     name     text                                                                              
    │     email    text                                                                              
    │     created… text                                                                              
    │▸ TBL orders                                                                                    
    │▸ VW recent_orders                                                                              
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -606,6 +605,7 @@
    │                   │  3 │ 3   │ Grace Hopper       │ grace@example.com      │ 2026-02-20       │
    │                   │  4 │ 4   │ Katherine Johnson  │ katherine@example.com  │ 2026-03-01       │
    │                   │  5 │ 5   │ Margaret Hamilton  │ margaret@example.com   │ 2026-03-14       │
+   │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                        ┌──────────────────────────────────┐
    │                   │                                        │ Download as CSV                  │
@@ -629,9 +629,9 @@
         </div>
         <details><summary>TUI text dump</summary><pre> File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │PINNED  2                                                                                       
-   │▸ TBL customers    1 select * from customers                                                    
+   │▸ TBL customers                                                                                 
    │▸ TBL orders                                                                                    
    │ENTITIES  3                                                                                     
    │▾ TBL customers  ●                                                                              
@@ -641,7 +641,6 @@
    │     created… text                                                                              
    │▸ TBL orders     ●                                                                              
    │▸ VW recent_orders                                                                              
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -664,9 +663,10 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
 </pre></details>
       </section>
 </body>

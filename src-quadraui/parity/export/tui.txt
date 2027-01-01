@@ -1,8 +1,8 @@
  File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES  3                                                                                     
-   │▾ TBL customers    1 select * from customers                                                    
+   │▾ TBL customers                                                                                 
    │    PK id  integer                                                                              
    │     name     text                                                                              
    │     email    text                                                                              
@@ -17,16 +17,16 @@
    │          │allowing you to continue to do other work.                            │              
    │          │ File Name [customers_export.csv                                     ]│              
    │          │ Format    CSV ▾                                                      │              
-   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│              
-   │          │[ ▾ Advanced Options ]                                                │ ][  Format  ]
-   │          │ Field Delimitor            [,                                       ]│──────────────
-   │          │ Include Header             [x]                                       │─────────────╮
-   │          │ Chunk size                 ┌──────┐                                  │ted_at       │
-   │          │                            │100 +-│                                  │-01-12       │
-   │          │                            └──────┘                                  │-02-03       │
-   │          │ Delete file on abort/error [x]                                       │-02-20       │
-   │          │                                                  Cancel       Run    │-03-01       │
-   │          ╰──────────────────────────────────────────────────────────────────────╯-03-14       │
+   │          │Output Directory    [/tmp/exports                         ] [ Choose ]│ ][  Format  ]
+   │          │[ ▾ Advanced Options ]                                                │──────────────
+   │          │ Field Delimitor            [,                                       ]│─────────────╮
+   │          │ Include Header             [x]                                       │ted_at       │
+   │          │ Chunk size                 ┌──────┐                                  │-01-12       │
+   │          │                            │100 +-│                                  │-02-03       │
+   │          │                            └──────┘                                  │-02-20       │
+   │          │ Delete file on abort/error [x]                                       │-03-01       │
+   │          │                                                  Cancel       Run    │-03-14       │
+   │          ╰──────────────────────────────────────────────────────────────────────╯             │
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
@@ -37,4 +37,4 @@
    │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  4 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 
