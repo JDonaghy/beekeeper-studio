@@ -125,7 +125,7 @@ const { DOWNLOAD_FORMATS, clipboardContents, downloadContents, downloadFileName,
  * covers it. The rect is one cell taller at each end because quadraui places
  * the menu's items against the anchor and paints its border ring one cell
  * outside them, which would otherwise land on the button's own row
- * (JDonaghy/quadraui: context menu border ring overlaps a rect anchor).
+ * (JDonaghy/quadraui#4165; drop the extra cells once it ships).
  */
 function menuAnchor(rect: MenuRect): { x: number; y: number; width: number; height: number } {
   return { x: rect.x, y: rect.y - 1, width: rect.width, height: rect.height + 2 };
