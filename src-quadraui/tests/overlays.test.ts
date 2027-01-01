@@ -485,10 +485,8 @@ test("a right-click on a query tab's results row opens Copy Value/Copy Row, each
     h.clickText("Copy Value");
     await bq.app.drain(5000);
     h.refresh();
-    // The results `Table`'s own `ContextMenuRequested` carries only the
-    // row, never a column (see ui/tabs.ts's own doc) -- "Copy Value"
-    // falls back to the row's first column.
-    assert.equal(bq.native.clipboard.readText(), "1");
+    // The right-clicked cell, not the row's first column.
+    assert.equal(bq.native.clipboard.readText(), "widget-a");
   } finally {
     h.close();
   }

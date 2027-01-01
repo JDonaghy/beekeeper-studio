@@ -18,7 +18,8 @@
 // A cell is edited in place, as in Beekeeper: any cell of a new row, and
 // any cell of a row of the table except its primary key, a row marked for
 // deletion, and the row-number column. An edit that puts back a cell's
-// original value drops its update.
+// original value drops its update. Set as NULL changes a cell the same
+// way, to NULL.
 
 import type { CellValue, ColumnInfo, PrimaryKeyValue, TableChanges } from "../services/db.ts";
 import type { TableTab } from "./types.ts";
@@ -105,7 +106,10 @@ function editedRow(tab: TableTab, index: number): CellValue[] {
   const row = tab.rows[index];
   const key = tab.pending.updates.length ? primaryKeyOf(tab, index) : null;
   if (!key) return row;
-  return row.map((value, col) => findUpdate(tab, key, tab.columns[col])?.value ?? value);
+  return row.map((value, col) => {
+    const update = findUpdate(tab, key, tab.columns[col]);
+    return update ? update.value : value;
+  });
 }
 
 function findUpdate(tab: TableTab, key: PrimaryKeyValue[], column: string): PendingUpdate | undefined {
@@ -147,20 +151,36 @@ function cellEditText(tab: TableTab, d: number, col: number): string {
  * anything changed.
  */
 function setCell(tab: TableTab, d: number, col: number, text: string): boolean {
+  if (text === "" && displayRowValues(tab, d)?.[col] === null) return false;
+  return setCellValue(tab, d, col, text);
+}
+
+/** Set as NULL: column `col` of display row `d` becomes NULL, as a pending change. Returns whether anything changed. */
+function setCellNull(tab: TableTab, d: number, col: number): boolean {
+  return setCellValue(tab, d, col, null);
+}
+
+/** Whether two cell values are the same value: both NULL, or the same text. */
+function sameValue(a: CellValue, b: CellValue): boolean {
+  return a === null || b === null ? a === b : String(a) === String(b);
+}
+
+function setCellValue(tab: TableTab, d: number, col: number, value: CellValue): boolean {
   if (!cellEditable(tab, d, col)) return false;
   const at = displayRowAt(tab, d) as NonNullable<DisplayRow>;
   const shown = displayRowValues(tab, d)?.[col] ?? null;
-  if (shown === null ? text === "" : String(shown) === text) return false;
+  // An unset column of a new row shows NULL but is still worth setting to NULL explicitly.
+  const unset = at.kind === "insert" && tab.pending.inserts[at.index].values[col] === undefined;
+  if (sameValue(shown, value) && !(unset && value === null)) return false;
   if (at.kind === "insert") {
-    tab.pending.inserts[at.index].values[col] = text;
+    tab.pending.inserts[at.index].values[col] = value;
     return true;
   }
   const key = primaryKeyOf(tab, at.index) as PrimaryKeyValue[];
   const column = tab.columns[col];
   const original = tab.rows[at.index][col];
   tab.pending.updates = tab.pending.updates.filter((u) => !(u.column === column && samePrimaryKey(u.primaryKeys, key)));
-  const putBack = original === null ? text === "" : String(original) === text;
-  if (!putBack) tab.pending.updates.push({ primaryKeys: key, column, value: text, original });
+  if (!sameValue(original, value)) tab.pending.updates.push({ primaryKeys: key, column, value, original });
   return true;
 }
 
@@ -249,6 +269,7 @@ module.exports = {
   isPendingDelete,
   pendingCount,
   setCell,
+  setCellNull,
   tableOffsetFor,
   visibleInserts,
 };

@@ -34,7 +34,8 @@
 //   (Open/Copy Name/Pin/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row, and on a
-//   table tab also Add/Clone/Delete row, `_onResultContextMenu`), and on
+//   table tab also Set as NULL and Add/Clone/Delete row,
+//   `_onResultContextMenu`), and on
 //   a tab strip entry (Close/Close
 //   Others/Close All/Close Tabs to Right/Duplicate, `_onTabContextMenu`)
 //   -- `_contextMenuTarget` carries which row/tab a picked item applies
@@ -111,6 +112,7 @@ const {
   emptyPendingChanges,
   pendingCount,
   setCell,
+  setCellNull,
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
 const { createStructureTab } = require("./ui/structure.ts");
@@ -190,7 +192,7 @@ function isConnectionLostError(message: string): boolean {
  */
 type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
-  | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number }
+  | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number; /** The right-clicked column's index into the result's columns, `null` on the row numbers. */ col: number | null }
   | { kind: "tab"; index: number }
   | { kind: "saved-query"; id: number }
   | { kind: "history"; id: number };
@@ -984,11 +986,16 @@ class BeekeeperQuadraui {
   }
 
   /** A right-click on a results row -- a query tab's own result `Table` (`resultIndex` picks which statement's result) or a table tab's grid (`resultIndex: -1`); opens `ui/tabs.ts`'s own fixed-id menu, stashing which row it applies to in `_contextMenuTarget`. */
-  private _onResultContextMenu(tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }): void {
-    this._contextMenuTarget = { kind: "result-row", tabId, resultIndex, rowIdx: idx };
+  private _onResultContextMenu(tabId: string, resultIndex: number, idx: number, col: number | null, position: { x: number; y: number }): void {
+    this._contextMenuTarget = { kind: "result-row", tabId, resultIndex, rowIdx: idx, col };
     const tab = this._tableTabById(tabId);
-    if (tab) tab.selectedRow = idx;
-    const items = tab ? tableRowContextMenuItems(editingDisabledReason(tab) === null) : resultContextMenuItems();
+    if (tab) {
+      tab.selectedRow = idx;
+      tab.cursorCol = col;
+    }
+    const items = tab
+      ? tableRowContextMenuItems(editingDisabledReason(tab) === null, col !== null && cellEditable(tab, idx, col))
+      : resultContextMenuItems();
     this.app.actions.showOverlay("context_menu", { items }, position);
   }
 
@@ -1014,13 +1021,14 @@ class BeekeeperQuadraui {
     if (id === "table-ctx:add-row") return this._onTableAddRow(target.tabId);
     if (id === "table-ctx:clone-row") return this._onTableCloneRow(target.tabId, target.rowIdx);
     if (id === "table-ctx:delete-row") return this._onTableDeleteRow(target.tabId, target.rowIdx);
+    if (id === "table-ctx:set-null") return this._onTableSetNull(target.tabId, target.rowIdx, target.col);
     const row = this._resultRowAt(target);
     if (!row) return;
     if (id === "result-ctx:copy-row") {
       return this._copyToClipboard(row.map((v) => (v === null ? "" : String(v))).join("\t"), "Copied row");
     }
     if (id === "result-ctx:copy-value") {
-      const value = row[0];
+      const value = row[target.col ?? 0];
       return this._copyToClipboard(value === null || value === undefined ? "" : String(value), "Copied value");
     }
   }
@@ -1344,6 +1352,7 @@ class BeekeeperQuadraui {
 
   private _beginTableEdit(tab: TableTab, idx: number, col: number, edit: CellEditState): void {
     tab.selectedRow = idx;
+    tab.cursorCol = col;
     tab.editing = { row: idx, col, edit };
   }
 
@@ -1366,6 +1375,18 @@ class BeekeeperQuadraui {
   private _onTableEditCancel(tabId: string): void {
     const tab = this._tableTabById(tabId);
     if (tab) tab.editing = null;
+  }
+
+  private _onTableColumnFocus(tabId: string, col: number | null): void {
+    const tab = this._tableTabById(tabId);
+    if (tab) tab.cursorCol = col;
+  }
+
+  /** The cell menu's "Set as NULL", and Backspace on the grid: the cell becomes NULL, as a pending change. */
+  private _onTableSetNull(tabId: string, idx: number | null, col: number | null): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || idx === null || col === null) return;
+    setCellNull(tab, idx, col);
   }
 
   /** "+", Ctrl+N and the row menu's "Add row": an empty row at the top, selected, as Beekeeper adds it. */
@@ -2250,6 +2271,19 @@ class BeekeeperQuadraui {
         return true;
       }
     }
+    // Backspace on the grid, outside an edit, sets the cell under its cursor to NULL, as Beekeeper's does.
+    if (
+      this.screen === "workspace" &&
+      active?.kind === "table" &&
+      !active.editing &&
+      info?.key === "Backspace" &&
+      !info.modifiers.ctrl &&
+      !info.modifiers.alt &&
+      this.app._focusedId === `${active.id}:results:${active.reloadSeq}`
+    ) {
+      this._onTableSetNull(active.id, active.selectedRow, active.cursorCol);
+      return true;
+    }
     const focusedId = this.app._focusedId as string | null;
     if (!focusedId) return;
     const index = this.tabs.findIndex((tab) => tab.kind === "query" && `${tab.id}:editor` === focusedId);
@@ -2392,8 +2426,8 @@ class BeekeeperQuadraui {
       onRunMenu: (tabId: string, rect: MenuRect) => this._onRunMenu(tabId, rect),
       onDownloadMenu: (tabId: string, rect: MenuRect) => this._onDownloadMenu(tabId, rect),
       onResultActivate: (tabId: string, index: number) => this._onResultActivate(tabId, index),
-      onResultContextMenu: (tabId: string, resultIndex: number, idx: number, position: { x: number; y: number }) =>
-        this._onResultContextMenu(tabId, resultIndex, idx, position),
+      onResultContextMenu: (tabId: string, resultIndex: number, idx: number, col: number | null, position: { x: number; y: number }) =>
+        this._onResultContextMenu(tabId, resultIndex, idx, col, position),
       onFilterModeToggle: (tabId: string) => this._onTableFilterModeToggle(tabId),
       onFilterFieldChange: (tabId: string, rowIndex: number, field: string) => this._onTableFilterFieldChange(tabId, rowIndex, field),
       onFilterOpChange: (tabId: string, rowIndex: number, type: string) => this._onTableFilterOpChange(tabId, rowIndex, type),
@@ -2408,6 +2442,7 @@ class BeekeeperQuadraui {
       onPageNext: (tabId: string) => this._onTablePageNext(tabId),
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
       onTableSelect: (tabId: string, idx: number) => this._onTableSelect(tabId, idx),
+      onTableColumnFocus: (tabId: string, col: number | null) => this._onTableColumnFocus(tabId, col),
       onTableEditRequest: (tabId: string, idx: number, col: number) => this._onTableEditRequest(tabId, idx, col),
       onTableEditStart: (tabId: string, idx: number, col: number, edit: CellEditState) => this._onTableEditStart(tabId, idx, col, edit),
       onTableEditChange: (tabId: string, edit: CellEditState) => this._onTableEditChange(tabId, edit),
