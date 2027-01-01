@@ -116,6 +116,13 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     }
     return;
   }
+  if (screen === "window-close") {
+    // The workspace's query tab is unsaved; the window's close control asks first.
+    bq.app.qui.pushEvent("WindowClose");
+    bq.app.qui.step();
+    await settle(bq, h);
+    return;
+  }
   if (screen === "quick-search") {
     h.press("p", { ctrl: true });
     await settle(bq, h);

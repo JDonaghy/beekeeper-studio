@@ -29,19 +29,27 @@ async function main() {
   // the native window opens on the workspace and the driver right-clicks
   // the row itself (`NATIVE_CLICKS` in `quadraui-driver.ts`). The Download
   // menu is the same, clicked on its button.
-  await driveToScreen(bq, h, screen === "context-menu" || screen === "download-menu" ? "workspace" : screen);
+  // The close question is asked in the native window (below), so the scene
+  // stops at the workspace, whose query tab is already unsaved.
+  const native = screen === "context-menu" || screen === "download-menu" || screen === "window-close";
+  await driveToScreen(bq, h, native ? "workspace" : screen);
   h.close();
-  if (screen === "export") {
-    // A dialog takes its size when it opens, and this one opened headless,
-    // in terminal units. Re-open it after the native window's first
-    // render, which records that it isn't a terminal.
+  // A dialog takes its size when it opens, and one opened headless is in
+  // terminal units. These open after the native window's first render,
+  // which records that it isn't a terminal.
+  const afterFirstNativeRender: Partial<Record<ScreenId, () => void>> = {
+    export: () => bq._showExportDialog(),
+    "window-close": () => bq._onWindowClose(),
+  };
+  const open = afterFirstNativeRender[screen];
+  if (open) {
     const view = bq._view.bind(bq);
-    let reopened = false;
+    let opened = false;
     bq._view = () => {
       const tree = view();
-      if (!reopened && !bq._compact) {
-        reopened = true;
-        Promise.resolve().then(() => bq._showExportDialog());
+      if (!opened && !bq._compact) {
+        opened = true;
+        Promise.resolve().then(open);
       }
       return tree;
     };

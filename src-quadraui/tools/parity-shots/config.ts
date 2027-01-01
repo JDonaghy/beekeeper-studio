@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export" | "download-menu" | "pinned";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export" | "download-menu" | "pinned" | "window-close";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -115,6 +115,13 @@ export const SCREENS: ScreenDef[] = [
     id: "pinned",
     title: "Pinned tables",
     setup: "Workspace, with customers and then orders pinned in the tables sidebar.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "window-close",
+    title: "Closing the window with unsaved tabs",
+    setup: "Workspace with an unsaved query tab, then the window's close control: the confirmation before it closes.",
     quadraui: true,
     electron: true,
   },
