@@ -1,8 +1,7 @@
  File  Query  View                                                                                  
  D │ SAVED QUERIES      Customer list×                                                           + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │▶ QRY Customer li…                                                                              
-   │                   1 select * from customers                                                    
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -35,6 +34,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite  Query Saved                                                 5 row(s)  4 ms 
+ Parity Fixture  sqlite  Query Saved                                                 5 row(s)  3 ms 

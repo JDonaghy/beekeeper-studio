@@ -37,4 +37,4 @@
    │                   │                                                                           │
    │                   │                                                                           │
  S │                   ╰───────────────────────────────────────────────────────────────────────────╯
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  3 ms 

@@ -86,7 +86,7 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
   if (screen === "pinned") {
     for (const name of ["customers", "orders"]) {
       const before = bq.pins.length;
-      h.rightClickText(name);
+      h.rightClickText(`TBL ${name}`);
       h.refresh();
       h.clickText("Pin");
       // A menu pick's promise isn't one `drain` waits on.

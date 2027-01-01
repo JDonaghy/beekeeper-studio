@@ -101,9 +101,13 @@ async function until(done: () => boolean) {
   assert.ok(done(), "timed out waiting");
 }
 
-/** Where the grid's first new row ("+" in its number column) painted: not the tab strip's or the filter bar's "+". */
-function gridPlus(h: H): [number, number] {
-  const at = h.locateAll("+").find(([x, y]: [number, number]) => x < 40 && y > 5);
+/** Where the grid's first new row ("+" in its number column) painted, searched inside the grid's own rect so the tab strip's or the filter bar's "+" never matches. */
+function gridPlus(h: H, tab: { id: string; reloadSeq: number }): [number, number] {
+  const r = h.widgetRect(`${tab.id}:results:${tab.reloadSeq}`);
+  assert.ok(r, "the grid didn't paint");
+  const at = h
+    .locateAll("+")
+    .find(([x, y]: [number, number]) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
   assert.ok(at, "no new row in the grid");
   return at;
 }
@@ -205,7 +209,7 @@ test("Ctrl+D clones the selected row without its primary key; deleting a new row
     h.press("n", { ctrl: true });
     h.refresh();
     assert.equal(tab.pending.inserts.length, 2);
-    h.rightClickAt(...gridPlus(h));
+    h.rightClickAt(...gridPlus(h, tab));
     h.refresh();
     h.clickText("Delete row");
     await until(() => tab.pending.inserts.length === 1);

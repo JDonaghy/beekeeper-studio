@@ -392,7 +392,7 @@ test("a right-click on a sidebar table opens View Data/Copy Name/SQL: Select Top
   try {
     await connectAndClearToast(bq, h);
 
-    h.rightClickText("fruit");
+    h.rightClickText("TBL fruit");
     h.refresh();
     h.assertText("View Data", "Copy Name", "SQL: Select Top", "Refresh");
 
@@ -404,14 +404,14 @@ test("a right-click on a sidebar table opens View Data/Copy Name/SQL: Select Top
     h.refresh();
     assert.equal(bq.native.clipboard.readText(), "fruit");
 
-    h.rightClickText("fruit");
+    h.rightClickText("TBL fruit");
     h.refresh();
     h.clickText("Refresh");
     await bq.app.drain(5000);
     h.refresh();
     assert.deepEqual(columnsCalls, []); // not expanded -- nothing to refresh on screen yet, only the cache drops
 
-    h.rightClickText("fruit");
+    h.rightClickText("TBL fruit");
     h.refresh();
     h.clickText("SQL: Select Top");
     await bq.app.drain(5000);
@@ -420,7 +420,7 @@ test("a right-click on a sidebar table opens View Data/Copy Name/SQL: Select Top
     assert.equal(selectTab.kind, "query");
     assert.equal((selectTab as { doc: { getText(): string } }).doc.getText(), 'SELECT * FROM "fruit" LIMIT 100;');
 
-    h.rightClickText("fruit");
+    h.rightClickText("TBL fruit");
     h.refresh();
     h.clickText("View Data");
     await bq.app.drain(5000);
@@ -447,7 +447,7 @@ test("Refresh on an expanded sidebar table re-fetches its column list", async ()
     h.refresh();
     assert.deepEqual(columnsCalls, ["fruit"]);
 
-    h.rightClickText("fruit");
+    h.rightClickText("TBL fruit");
     h.refresh();
     h.clickText("Refresh");
     await bq.app.drain(5000);

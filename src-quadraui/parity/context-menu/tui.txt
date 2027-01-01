@@ -1,8 +1,8 @@
  File  Query  View                                                                                  
  D │ TABLES             Query #1●                                                                + 
- Q │[Filter          ]                                                                              
+ Q │[Filter          ] 1 select * from customers                                                    
  H │ENTITIES┌──────────────────┐                                                                    
-   │▾ TBL cu│ View Data        │* from customers                                                    
+   │▾ TBL cu│ View Data        │                                                                    
    │    PK i│ View Structure   │                                                                    
    │     nam│ Export To File   │                                                                    
    │     ema│──────────────────│                                                                    
@@ -13,7 +13,6 @@
    │        │──────────────────│                                                                    
    │        │ Refresh          │                                                                    
    │        └──────────────────┘                                                                    
-   │                                                                                                
    │                                                                                                
    │                                                                                                
    │                                                                                                
@@ -35,6 +34,7 @@
    │                   │                                                                           │
    │                   │                                                                           │
    │                   │                                                                           │
+   │                   │                                                                           │
    │                   ╰───────────────────────────────────────────────────────────────────────────╯
  S │                                                                                  [ Download ▾ ]
- Parity Fixture  sqlite                                                              5 row(s)  5 ms 
+ Parity Fixture  sqlite                                                              5 row(s)  2 ms 
