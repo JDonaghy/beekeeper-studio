@@ -15,7 +15,7 @@ export const FIXTURE_DB_PATH = path.join(SRC_QUADRAUI_DIR, "test-data", "parity"
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 800;
 
-export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export" | "download-menu" | "pinned" | "window-close";
+export type ScreenId = "connections" | "workspace" | "table-tab" | "quick-search" | "context-menu" | "structure" | "saved-queries" | "history" | "table-editing" | "close-confirm" | "export" | "download-menu" | "pinned" | "window-close" | "inline-edit";
 
 export interface ScreenDef {
   id: ScreenId;
@@ -94,6 +94,13 @@ export const SCREENS: ScreenDef[] = [
     id: "close-confirm",
     title: "Closing a tab with unsaved changes",
     setup: "The `customers` table tab from Table tab with pending changes, closed with its tab's close button: the confirmation before it closes.",
+    quadraui: true,
+    electron: true,
+  },
+  {
+    id: "inline-edit",
+    title: "Editing cells in place",
+    setup: "The `customers` table tab from Table tab with pending changes, Alan Turing's email changed by a double-click edit, and Katherine Johnson's name being edited.",
     quadraui: true,
     electron: true,
   },

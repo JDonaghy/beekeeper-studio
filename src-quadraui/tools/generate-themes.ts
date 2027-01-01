@@ -354,13 +354,14 @@ const ALPHA_SIBLINGS: Record<string, string> = {
 
 /**
  * Colours this fork paints itself, outside any quadraui `Theme` field:
- * Beekeeper's table view background for a row added and a row marked for
- * deletion. Resolved and composited over the background the same way as
+ * Beekeeper's table view background for a row added, a row marked for
+ * deletion and a cell edited. Resolved and composited over the background the same way as
  * the `Theme` fields.
  */
 const APP_COLOR_SOURCES: Record<string, string> = {
   table_row_added_bg: "--table-row-added-bg",
   table_row_deleted_bg: "--table-row-deleted-bg",
+  table_cell_edited_bg: "--table-cell-edited-bg",
 };
 
 export interface GeneratedThemeEntry {

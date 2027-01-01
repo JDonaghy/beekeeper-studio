@@ -95,7 +95,7 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     }
     return;
   }
-  if (screen === "table-tab" || screen === "table-editing" || screen === "close-confirm") {
+  if (screen === "table-tab" || screen === "table-editing" || screen === "close-confirm" || screen === "inline-edit") {
     h.find({ id: "sidebar:tree" }).row({ index: 0 }).activate();
     await settle(bq, h);
     if (screen === "table-tab") return;
@@ -109,6 +109,21 @@ export async function driveToScreen(bq: Shell, h: Harness, screen: ScreenId): Pr
     for (let i = 0; i < 100 && tab.pending.deletes.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
     h.refresh();
     if (screen === "table-editing") return;
+    if (screen === "inline-edit") {
+      // Alan Turing's email, changed; then Katherine Johnson's name, open in its editor.
+      h.doubleClickText("alan@example.com");
+      h.refresh();
+      h.press("End");
+      for (let i = 0; i < "@example.com".length; i++) h.press("Backspace");
+      h.type(".turing@example.com");
+      h.press("Enter");
+      h.refresh();
+      h.doubleClickText("Katherine Johnson");
+      h.refresh();
+      h.press("End");
+      await settle(bq, h);
+      return;
+    }
     h.find({ id: "tabs" }).tabs[bq.activeTabIndex].close();
     for (let i = 0; i < 100 && !h.screen().includes("Really close"); i++) {
       await new Promise((r) => setTimeout(r, 20));

@@ -7,8 +7,9 @@
 // before the first run/after a failed one. A table tab (opened from the
 // sidebar, see ui/sidebar.ts) is a filter bar, the results `Table`,
 // windowed through `items_window`/`RowsRequested` so the shell never holds
-// more than the page the widget last asked for, and a footer with paging
-// and the row edits' Reset/Apply (ui/table-edits.ts). A "+" segment at the right end of the
+// more than the page the widget last asked for, its cells edited in place
+// (a double-click or F2), and a footer with paging and the edits'
+// Reset/Apply (ui/table-edits.ts). A "+" segment at the right end of the
 // strip opens a fresh query tab, as in the Electron app. The toolbar's own
 // Run button and Ctrl+Enter (wired in main.ts's own `onEvent`, since a
 // `CodeEditor` keystroke isn't dispatched the way a `Tree`/`List` row is)
@@ -48,6 +49,7 @@
 import type { BuilderFilterRow, QueryResultSet, QueryTab, StructurePill, Tab as TabModel, TableTab } from "./types.ts";
 import type { CellValue, ColumnInfo, FilterClause } from "../services/db.ts";
 import type { AppColors } from "./themes.generated.ts";
+import type { CellEditState } from "@quadraui/node/wire";
 
 const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, CodeEditor, Document, Row, Select, Split, Tab, Table, Text, TextDisplay, TextField, ToolbarStrip, Tabs } =
@@ -57,8 +59,10 @@ const { downloadMenuItems } = require("./result-download.ts");
 const {
   displayRowAt,
   displayWindowStart,
+  editedRow,
   editingDisabledReason,
   emptyPendingChanges,
+  isCellEdited,
   isPendingDelete,
   pendingCount,
   visibleInserts,
@@ -154,6 +158,7 @@ function createTableTab(id: string, tableName: string, schema: string | null, en
     rows: [],
     pending: emptyPendingChanges(),
     selectedRow: null,
+    editing: null,
     windowStart: 0,
     rowCount: null,
     sortCol: null,
@@ -486,6 +491,15 @@ interface TableTabHandlers {
   onContextMenu: (idx: number, position: { x: number; y: number }) => void;
   /** The grid's selection moved to display row `idx`. */
   onSelect: (idx: number) => void;
+  /** F2 on a cell: `idx` is its display row and `col` its `TableTab.columns` index. */
+  onEditRequest: (idx: number, col: number) => void;
+  /** A double-click began an inline edit of a cell, seeded with its text. */
+  onEditStart: (idx: number, col: number, edit: CellEditState) => void;
+  onEditChange: (edit: CellEditState) => void;
+  /** Enter or Tab confirmed the inline edit. */
+  onEditCommit: (idx: number, col: number, text: string) => void;
+  /** Escape dropped the inline edit. */
+  onEditCancel: () => void;
   onAddRow: () => void;
   /** The footer's Export button: the Export dialog for this table, offering its current filter. */
   onExport: () => void;
@@ -715,12 +729,19 @@ function tintRow(row: GridRow, bg: unknown) {
   for (const c of row.cells) for (const span of c.spans) span.bg = bg;
 }
 
+/** Gives one cell of `row` the background `bg`. */
+function tintCell(row: GridRow, col: number, bg: unknown) {
+  for (const span of row.cells[col]?.spans ?? []) span.bg = bg;
+}
+
 /**
  * The grid's rows in display order (`ui/table-edits.ts`): pending inserts
  * first, numbered "+", then the loaded rows. As in Beekeeper, a new row
  * gets the added-row background and a row marked for deletion the
- * deleted-row one. quadraui's `Table` doesn't paint a cell's background
- * yet, so a row marked for deletion is also dimmed, which it does paint.
+ * deleted-row one, and a cell with a pending update shows its new value
+ * on the edited-cell background. quadraui's `Table` doesn't paint a cell's
+ * background yet, so a row marked for deletion is also dimmed, which it
+ * does paint.
  */
 function tableTabGrid(tab: TableTab, titles: string[], colors: AppColors) {
   const inserts = visibleInserts(tab);
@@ -728,7 +749,8 @@ function tableTabGrid(tab: TableTab, titles: string[], colors: AppColors) {
   const insertRows: CellValue[][] = inserts.map((insert) => insert.values.map((v) => (v === undefined ? null : v)));
   const lastRow = tab.rowCount ?? tab.windowStart + tab.rows.length;
   const labels = [...inserts.map(() => "+"), ...tab.rows.map((_row, i) => String(tab.windowStart + i + 1))];
-  const grid = numberedGrid(titles, [...insertRows, ...tab.rows], labels, lastRow);
+  const loadedRows = tab.rows.map((_row, i) => editedRow(tab, i));
+  const grid = numberedGrid(titles, [...insertRows, ...loadedRows], labels, lastRow);
   const start = displayWindowStart(tab);
   grid.rows.forEach((row: GridRow, i: number) => {
     const at = displayRowAt(tab, start + i);
@@ -736,6 +758,11 @@ function tableTabGrid(tab: TableTab, titles: string[], colors: AppColors) {
     else if (at?.kind === "row" && isPendingDelete(tab, at.index)) {
       tintRow(row, hexColor(colors.table_row_deleted_bg));
       row.decoration = "Muted";
+    } else if (at?.kind === "row") {
+      // Column 0 is the row numbers.
+      tab.columns.forEach((_name, col) => {
+        if (isCellEdited(tab, at.index, col)) tintCell(row, col + 1, hexColor(colors.table_cell_edited_bg));
+      });
     }
   });
   return grid;
@@ -776,7 +803,14 @@ function renderTableTabContent(tab: TableTab, handlers: TableTabHandlers, colors
     selected: tab.selectedRow ?? undefined,
     onSelect: handlers.onSelect,
     // Column 0 is the row numbers, so the table's own columns sit one
-    // to the right of their `tab.columns` index.
+    // to the right of their `tab.columns` index. The inline edit is the
+    // host's to keep: the grid paints one only while `editing` is set.
+    editing: tab.editing?.edit ?? null,
+    onEditRequest: (row: number, col: number) => handlers.onEditRequest(row, col - 1),
+    onEditStart: (row: number, col: number, edit: CellEditState) => handlers.onEditStart(row, col - 1, edit),
+    onEditChange: (_row: number, _col: number, edit: CellEditState) => handlers.onEditChange(edit),
+    onEditCommit: (row: number, col: number, text: string) => handlers.onEditCommit(row, col - 1, text),
+    onEditCancel: () => handlers.onEditCancel(),
     sort: tab.sortCol !== null ? ([tab.sortCol + 1, tab.sortAscending] as [number, boolean]) : undefined,
     onRowsRequested: handlers.onRowsRequested,
     onSort: (col: number, ascending: boolean) => (col > 0 ? handlers.onSort(col - 1, ascending) : undefined),
@@ -809,6 +843,11 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onPageNext: (tabId: string) => Promise<void> | void;
   onRefresh: (tabId: string) => Promise<void> | void;
   onTableSelect: (tabId: string, idx: number) => void;
+  onTableEditRequest: (tabId: string, idx: number, col: number) => void;
+  onTableEditStart: (tabId: string, idx: number, col: number, edit: CellEditState) => void;
+  onTableEditChange: (tabId: string, edit: CellEditState) => void;
+  onTableEditCommit: (tabId: string, idx: number, col: number, text: string) => void;
+  onTableEditCancel: (tabId: string) => void;
   onTableAddRow: (tabId: string) => void;
   onTableExport: (tabId: string) => void;
   onTableApply: (tabId: string) => Promise<void> | void;
@@ -861,6 +900,11 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
             onOpenStructure: () => handlers.onOpenStructure(tab.id),
             onContextMenu: (idx: number, position: { x: number; y: number }) => handlers.onResultContextMenu(tab.id, -1, idx, position),
             onSelect: (idx: number) => handlers.onTableSelect(tab.id, idx),
+            onEditRequest: (idx: number, col: number) => handlers.onTableEditRequest(tab.id, idx, col),
+            onEditStart: (idx: number, col: number, edit: CellEditState) => handlers.onTableEditStart(tab.id, idx, col, edit),
+            onEditChange: (edit: CellEditState) => handlers.onTableEditChange(tab.id, edit),
+            onEditCommit: (idx: number, col: number, text: string) => handlers.onTableEditCommit(tab.id, idx, col, text),
+            onEditCancel: () => handlers.onTableEditCancel(tab.id),
             onAddRow: () => handlers.onTableAddRow(tab.id),
             onExport: () => handlers.onTableExport(tab.id),
             onApply: () => handlers.onTableApply(tab.id),
