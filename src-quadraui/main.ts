@@ -897,9 +897,7 @@ class BeekeeperQuadraui {
   /** A right-click on a sidebar table row -- opens `ui/sidebar.ts`'s own fixed-id menu, stashing which table it applies to in `_contextMenuTarget` (see that type's own doc). */
   private _onSidebarContextMenu(index: number, position: { x: number; y: number }): void {
     this._contextMenuTarget = { kind: "sidebar-table", index };
-    const table = this.tables[index];
-    const pinned = !!table && this.pins.some((p) => pinMatches(p, table));
-    this.app.actions.showOverlay("context_menu", { items: sidebarTableMenuItems(pinned) }, position);
+    this.app.actions.showOverlay("context_menu", { items: sidebarTableMenuItems() }, position);
   }
 
   /** The open session's pin scope: its saved connection (0 for an unsaved one) and its database, which for SQLite is the file, as Beekeeper's `defaultDatabase` is. */
@@ -927,7 +925,14 @@ class BeekeeperQuadraui {
       });
   }
 
-  /** The sidebar menu's Pin: adds `table` to the end of the Pinned list. */
+  /** A sidebar row's pin button: pins table `index` when `pin` is true, else unpins it. */
+  private _onPinToggle(index: number, pin: boolean): Promise<void> | void {
+    const table = this.tables[index];
+    if (!table) return;
+    return pin ? this._pinTable(table) : this._unpinTable(table);
+  }
+
+  /** Adds `table` to the end of the Pinned list. */
   private _pinTable(table: TableInfo): Promise<void> {
     const scope = this._pinScope();
     if (!scope) return Promise.resolve();
@@ -939,7 +944,7 @@ class BeekeeperQuadraui {
       });
   }
 
-  /** The sidebar menu's Unpin. */
+  /** Takes `table` off the Pinned list. */
   private _unpinTable(table: TableInfo): Promise<void> {
     const pin = this.pins.find((p) => pinMatches(p, table));
     if (!pin) return Promise.resolve();
@@ -964,8 +969,6 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
     if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
-    if (id === "sidebar-ctx:pin") return this._pinTable(table);
-    if (id === "sidebar-ctx:unpin") return this._unpinTable(table);
   }
 
   /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
@@ -2377,6 +2380,7 @@ class BeekeeperQuadraui {
       onTogglePinExpand: (path: number[]) => this._togglePinExpand(path),
       onActivateTable: (path: number[]) => this._openTableTab(path),
       onContextMenu: (index: number, position: { x: number; y: number }) => this._onSidebarContextMenu(index, position),
+      onPinToggle: (index: number, pin: boolean) => this._onPinToggle(index, pin),
       compact: getCurrentCtx()?.cellGrid() ?? true,
     });
   }

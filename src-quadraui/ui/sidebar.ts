@@ -22,16 +22,20 @@
 // A right-click on a table row (never a schema header, never a column
 // row) opens `TableListContextMenus.ts`'s own trimmed-down menu: Open
 // (same as activating the row), Copy Name and Refresh (re-fetches that
-// table's column list, `main.ts`'s own `_refreshTableColumns`), and Pin or
-// Unpin. The menu item ids are fixed strings, not per-row -- `main.ts`'s own
+// table's column list, `main.ts`'s own `_refreshTableColumns`). The menu item ids are fixed strings, not per-row -- `main.ts`'s own
 // `_onSidebarContextMenu` stashes which table they apply to in
 // `_contextMenuTarget` before opening the overlay, since only one
 // `ContextMenuItemActivated` reply ever arrives and it carries just the
 // picked item's id, never which row's menu it came from.
+//
+// Pinning is `TableListItem.vue`'s pin button at a table row's right end:
+// on an Entities row, a pin that shows on hover, or the pinned icon that
+// always shows once the table is pinned; on a Pinned row, a close button
+// that always shows. Either one toggles the pin, through `onPinToggle`.
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
 import type { Pin } from "../services/pin-store.ts";
-import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
+import { PIN_ICONS, SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
 const { Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
 const { cell, HEADING_PT } = require("./util.ts");
@@ -46,18 +50,16 @@ const HEADER_PATH_BASE = 60_000;
 /**
  * The sidebar table row's own context menu -- fixed ids (never per-row; see
  * this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/
- * `_onSidebarContextPick`. Beekeeper pins from a pin button on the row
- * itself; a quadraui `Tree` row has no buttons of its own, so Pin and Unpin
- * are menu items here.
+ * `_onSidebarContextPick`. Pinning is the row's own pin button, not a menu
+ * item, as in Beekeeper.
  */
-function sidebarTableMenuItems(pinned: boolean) {
+function sidebarTableMenuItems() {
   return [
     { id: "sidebar-ctx:open", label: cell("View Data") },
     { id: "sidebar-ctx:structure", label: cell("View Structure") },
     { id: "sidebar-ctx:export", label: cell("Export To File") },
     { id: null, label: cell("") },
     { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
-    pinned ? { id: "sidebar-ctx:unpin", label: cell("Unpin") } : { id: "sidebar-ctx:pin", label: cell("Pin") },
     { id: null, label: cell("") },
     { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
     { id: null, label: cell("") },
@@ -79,6 +81,8 @@ interface SidebarOptions {
   onTogglePinExpand: (path: number[]) => Promise<void> | void;
   onActivateTable: (path: number[]) => Promise<void> | void;
   onContextMenu: (index: number, position: { x: number; y: number }) => void;
+  /** A row's pin button: `pin` is true to pin table `index`, false to unpin it. */
+  onPinToggle: (index: number, pin: boolean) => Promise<void> | void;
   /** A terminal (cell grid): every height is a whole row. */
   compact: boolean;
 }
@@ -86,15 +90,19 @@ interface SidebarOptions {
 /** A column's data type, painted right-aligned and muted after its name, as Beekeeper's entity list does. */
 const COLUMN_TYPE_FG = { r: 128, g: 128, b: 128, a: 255 };
 const TRANSPARENT = { r: 0, g: 0, b: 0, a: 0 };
-/**
- * The mark on a pinned table's row in the Entities list. Beekeeper shows a
- * pin icon there; quadraui's bundled codicons have none, so it's a muted
- * word, or a dot on a terminal, where the sidebar is too narrow to spare a
- * word beside the table's name.
- */
-function pinnedBadge(compact: boolean) {
-  return { text: compact ? "\u25cf" : "pinned", fg: COLUMN_TYPE_FG, bg: TRANSPARENT };
+/** The pin button's action ids, reported back through `onRowAction`. */
+const PIN_ACTION = "pin";
+const UNPIN_ACTION = "unpin";
+
+/** An Entities row's pin button: the pin on hover, or the pinned icon always once it is pinned. */
+function entityPinAction(pinned: boolean) {
+  return pinned
+    ? { id: UNPIN_ACTION, icon: PIN_ICONS.pinned, tooltip: "Unpin", visibility: "Always" }
+    : { id: PIN_ACTION, icon: PIN_ICONS.pin, tooltip: "Pin", visibility: "OnHover" };
 }
+
+/** A Pinned row's button: close, always showing, which unpins. */
+const PINNED_LIST_ACTION = { id: UNPIN_ACTION, icon: PIN_ICONS.unpin, tooltip: "Unpin", visibility: "Always" };
 /** The most rows the Pinned list shows before it scrolls. */
 const PINNED_MAX_ROWS = 8;
 /** A `Tree` row's height: one cell on a terminal, `TreeStyle::row_height`'s 22 px default elsewhere. */
@@ -141,7 +149,7 @@ function groupBySchema(entries: TableEntry[]): Map<string | null, TableEntry[]> 
 }
 
 /** One table's row, then its columns while it is expanded. */
-function tableRows(rows: unknown[], entry: TableEntry, indent: number, expanded: boolean, columnsByTable: ColumnsByTable, badge: unknown) {
+function tableRows(rows: unknown[], entry: TableEntry, indent: number, expanded: boolean, columnsByTable: ColumnsByTable) {
   const { table, index } = entry;
   rows.push({
     path: [index],
@@ -149,7 +157,6 @@ function tableRows(rows: unknown[], entry: TableEntry, indent: number, expanded:
     icon: SCHEMA_OBJECT_ICONS[table.kind],
     indent,
     is_expanded: expanded,
-    badge,
   });
   if (!expanded) return;
   const columns = columnsByTable.get(index);
@@ -188,8 +195,7 @@ function treeRows(options: SidebarOptions) {
       headerIndex += 1;
     }
     entries.forEach((entry) => {
-      const badge = isPinned(options.pins, entry.table) ? pinnedBadge(options.compact) : null;
-      tableRows(rows, entry, indent, options.expandedTables.has(entry.index), options.columnsByTable, badge);
+      tableRows(rows, entry, indent, options.expandedTables.has(entry.index), options.columnsByTable);
     });
   });
   return rows;
@@ -199,9 +205,29 @@ function treeRows(options: SidebarOptions) {
 function pinnedRows(options: SidebarOptions) {
   const rows: unknown[] = [];
   for (const entry of pinnedEntries(options.tables, options.pins)) {
-    tableRows(rows, entry, 0, options.expandedPins.has(entry.index), options.columnsByTable, null);
+    tableRows(rows, entry, 0, options.expandedPins.has(entry.index), options.columnsByTable);
   }
   return rows;
+}
+
+/** Each visible Entities table row's pin button. */
+function entityRowActions(options: SidebarOptions) {
+  return visibleEntries(options.tables, options.filterQuery).map((entry) => ({
+    path: [entry.index],
+    actions: [entityPinAction(isPinned(options.pins, entry.table))],
+  }));
+}
+
+/** Each Pinned row's close button. */
+function pinnedRowActions(options: SidebarOptions) {
+  return pinnedEntries(options.tables, options.pins).map((entry) => ({ path: [entry.index], actions: [PINNED_LIST_ACTION] }));
+}
+
+/** A row's pin button click, as `onPinToggle`. */
+function pinToggle(options: SidebarOptions, path: number[], actionId: string) {
+  if (path.length !== 1 || isHeaderPath(path)) return;
+  if (actionId === PIN_ACTION) return options.onPinToggle(path[0], true);
+  if (actionId === UNPIN_ACTION) return options.onPinToggle(path[0], false);
 }
 
 /** A schema-header row's own `path[0]` -- see this file's own top doc. */
@@ -246,6 +272,8 @@ function renderSidebar(options: SidebarOptions) {
     onContextMenu: (path: number[], position: { x: number; y: number }) => {
       if (!isHeaderPath(path) && path.length === 1) options.onContextMenu(path[0], position);
     },
+    rowActions: entityRowActions(options),
+    onRowAction: (path: number[], actionId: string) => pinToggle(options, path, actionId),
   });
   const shown = visibleEntries(options.tables, options.filterQuery).length;
   const entities = listHeading("sidebar:entities", "ENTITIES", shown, options.compact);
@@ -265,6 +293,8 @@ function renderSidebar(options: SidebarOptions) {
         onContextMenu: (path: number[], position: { x: number; y: number }) => {
           if (path.length === 1) options.onContextMenu(path[0], position);
         },
+        rowActions: pinnedRowActions(options),
+        onRowAction: (path: number[], actionId: string) => pinToggle(options, path, actionId),
       }),
     );
   }

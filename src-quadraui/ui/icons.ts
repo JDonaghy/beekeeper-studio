@@ -4,16 +4,20 @@
 // `backendCaps().color_depth` tells a caller it's on one, same as every
 // other TUI-vs-pixel split in this fork).
 //
-// quadraui ships a curated subset of vscode's codicon set, not the full
-// ~500-name library -- an unbundled name fails the whole render
+// quadraui names a curated subset of vscode's codicon set, not the full
+// ~500-name library -- an unnamed `codicon` fails the whole render
 // (`InvalidDescriptorError`/`DecodeFailedError` naming `codicon_names::NAMES`,
 // per `@quadraui/node`'s own `AGENTS.md`). Every name below was verified
 // against the real headless backend (render a `Button` with that `icon`
 // and see whether it throws) rather than assumed from vscode's docs --
 // quite a few familiar ones (`key`, `calendar`, `add`, `pin`, `lock`,
-// `star`, `server`) are NOT in the bundled set, which is why e.g. a
-// primary-key column and a plain column share a codicon below and lean on
-// `fallback`/`color` to tell them apart.
+// `star`, `server`) have no name, which is why e.g. a primary-key column
+// and a plain column share a codicon below and lean on `fallback`/`color`
+// to tell them apart.
+//
+// The font quadraui bundles is the whole codicon set, though, and every GUI
+// backend paints from it, so an icon with no name is still reachable by its
+// codepoint as a `{glyph, fallback}` icon (`PIN_ICONS` below).
 //
 // Beekeeper has no per-vendor connection logos in its own CSS/asset set
 // either (`apps/studio/src/components/connection/` renders a plain SVG
@@ -21,10 +25,8 @@
 // connection type below shares the `database` codicon and is told apart
 // by `fallback` alone.
 
-export interface Icon {
-  codicon: string;
-  fallback: string;
-}
+/** A quadraui `Icon`: a bundled codicon by name, or a raw glyph from the bundled codicon font by codepoint. `fallback` is what a terminal paints. */
+export type Icon = { codicon: string; fallback: string } | { glyph: string; fallback: string };
 
 /** `apps/studio/src/lib/db/types.ts`'s own `DatabaseTypes` -- every connection type Beekeeper's connection screen can create, each a short fallback since there's no per-vendor codicon. */
 export const CONNECTION_TYPE_ICONS: Record<string, Icon> = {
@@ -118,4 +120,15 @@ export const ACTION_ICONS = {
   error: { codicon: "error", fallback: "ERR" },
   warning: { codicon: "warning", fallback: "WARN" },
   info: { codicon: "info", fallback: "INFO" },
+} as const satisfies Record<string, Icon>;
+
+/**
+ * The sidebar's pin buttons (`ui/sidebar.ts`). `pin` and `pinned` have no
+ * codicon name in quadraui, so they are glyphs from its bundled codicon font,
+ * by codicon 0.0.46's codepoints: U+EB2B `pin` and U+EBA0 `pinned`.
+ */
+export const PIN_ICONS = {
+  pin: { glyph: "\ueb2b", fallback: "\u25cb" },
+  pinned: { glyph: "\ueba0", fallback: "\u25cf" },
+  unpin: { codicon: "close", fallback: "\u00d7" },
 } as const satisfies Record<string, Icon>;
