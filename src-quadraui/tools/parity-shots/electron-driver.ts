@@ -214,6 +214,19 @@ export async function captureElectron(log: (msg: string) => void): Promise<void>
     // Export: the sidebar's customers menu, Export To File, Advanced Options open.
     await page.keyboard.press("Escape");
     await page.getByText("You will lose unsaved changes").first().waitFor({ state: "hidden", timeout: 5000 });
+
+    // Editing cells in place: Alan Turing's email changed by a double-click
+    // edit, then Katherine Johnson's name left open in its editor.
+    await page.getByRole("gridcell", { name: "alan@example.com" }).first().dblclick();
+    await page.keyboard.press("End");
+    for (let i = 0; i < "@example.com".length; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type(".turing@example.com");
+    await page.keyboard.press("Enter");
+    await page.getByRole("gridcell", { name: "Katherine Johnson" }).first().dblclick();
+    await page.keyboard.press("End");
+    await sleep(500);
+    await shoot("inline-edit");
+    await page.keyboard.press("Escape");
     await page.locator('a.nav-item[title="Database"]').click();
     await sidebarTable(page, "customers").click({ button: "right" });
     await page.getByText("Export To File").first().click();

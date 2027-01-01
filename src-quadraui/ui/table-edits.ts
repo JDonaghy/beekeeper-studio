@@ -1,7 +1,7 @@
 // A table tab's pending edits, as Beekeeper's table view keeps them
-// (`TableTable.vue`'s `pendingChanges`): rows to insert, rows to delete,
-// nothing written until Apply sends them all in one transaction, and
-// Reset drops them.
+// (`TableTable.vue`'s `pendingChanges`): rows to insert, cells to update,
+// rows to delete, nothing written until Apply sends them all in one
+// transaction, and Reset drops them.
 //
 // New rows sit at the top of the grid, above the table's own rows, as
 // Beekeeper adds them. The grid's rows are therefore numbered in "display"
@@ -11,8 +11,14 @@
 // first row shows the inserts; a window further down is shifted by their
 // count.
 //
-// A row to delete is kept by its primary-key values, not by its position,
-// so it stays marked when the grid reloads or scrolls.
+// A row to delete, and a cell to update, is kept by its row's primary-key
+// values, not by its position, so it stays marked when the grid reloads or
+// scrolls.
+//
+// A cell is edited in place, as in Beekeeper: any cell of a new row, and
+// any cell of a row of the table except its primary key, a row marked for
+// deletion, and the row-number column. An edit that puts back a cell's
+// original value drops its update.
 
 import type { CellValue, ColumnInfo, PrimaryKeyValue, TableChanges } from "../services/db.ts";
 import type { TableTab } from "./types.ts";
@@ -22,17 +28,26 @@ export interface PendingInsert {
   values: (CellValue | undefined)[];
 }
 
+/** A cell of a row of the table set to `value`; `original` is what the table holds, kept to tell when an edit puts it back. */
+export interface PendingUpdate {
+  primaryKeys: PrimaryKeyValue[];
+  column: string;
+  value: CellValue;
+  original: CellValue;
+}
+
 export interface PendingChanges {
   inserts: PendingInsert[];
+  updates: PendingUpdate[];
   deletes: PrimaryKeyValue[][];
 }
 
 function emptyPendingChanges(): PendingChanges {
-  return { inserts: [], deletes: [] };
+  return { inserts: [], updates: [], deletes: [] };
 }
 
 function pendingCount(pending: PendingChanges): number {
-  return pending.inserts.length + pending.deletes.length;
+  return pending.inserts.length + pending.updates.length + pending.deletes.length;
 }
 
 /** `tab`'s primary-key columns, in `columnInfo` order. Empty until the column info loads, and for a table with no primary key. */
@@ -77,12 +92,76 @@ function displayRowAt(tab: TableTab, d: number): DisplayRow {
   return index >= 0 && index < tab.rows.length ? { kind: "row", index } : null;
 }
 
-/** The values of display row `d`, for copying and cloning: an insert's unset columns read as `null`. */
+/** The values of display row `d` as the grid shows them, for copying and cloning: an insert's unset columns read as `null`, and a row of the table carries its pending updates. */
 function displayRowValues(tab: TableTab, d: number): CellValue[] | null {
   const at = displayRowAt(tab, d);
   if (!at) return null;
-  if (at.kind === "row") return tab.rows[at.index];
+  if (at.kind === "row") return editedRow(tab, at.index);
   return tab.pending.inserts[at.index].values.map((v) => (v === undefined ? null : v));
+}
+
+/** Loaded row `index` with its pending updates applied. */
+function editedRow(tab: TableTab, index: number): CellValue[] {
+  const row = tab.rows[index];
+  const key = tab.pending.updates.length ? primaryKeyOf(tab, index) : null;
+  if (!key) return row;
+  return row.map((value, col) => findUpdate(tab, key, tab.columns[col])?.value ?? value);
+}
+
+function findUpdate(tab: TableTab, key: PrimaryKeyValue[], column: string): PendingUpdate | undefined {
+  return tab.pending.updates.find((u) => u.column === column && samePrimaryKey(u.primaryKeys, key));
+}
+
+/** Whether column `col` (a `tab.columns` index) of loaded row `index` has a pending update: the cells Beekeeper tints as edited. */
+function isCellEdited(tab: TableTab, index: number, col: number): boolean {
+  const key = tab.pending.updates.length ? primaryKeyOf(tab, index) : null;
+  return key !== null && findUpdate(tab, key, tab.columns[col]) !== undefined;
+}
+
+/**
+ * Whether column `col` (a `tab.columns` index) of display row `d` can be
+ * edited in place, as `TableTable.vue`'s `cellEditCheck` decides: only in
+ * a table that can be edited at all; any column of a new row; not a
+ * primary-key column, or any column of a row marked for deletion.
+ */
+function cellEditable(tab: TableTab, d: number, col: number): boolean {
+  if (editingDisabledReason(tab) !== null || col < 0 || col >= tab.columns.length) return false;
+  const at = displayRowAt(tab, d);
+  if (!at) return false;
+  if (at.kind === "insert") return true;
+  if (primaryKeyColumns(tab.columnInfo).includes(tab.columns[col])) return false;
+  return primaryKeyOf(tab, at.index) !== null && !isPendingDelete(tab, at.index);
+}
+
+/** The text an edit of column `col` of display row `d` starts from: the value as the grid shows it, empty for NULL or an unset column of a new row. */
+function cellEditText(tab: TableTab, d: number, col: number): string {
+  const value = displayRowValues(tab, d)?.[col];
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/**
+ * Sets column `col` of display row `d` to `text`, as a committed inline
+ * edit does. A new row takes the value; a row of the table gets a pending
+ * update, dropped again when `text` is its original value. Committing the
+ * empty text a NULL cell starts from leaves it NULL. Returns whether
+ * anything changed.
+ */
+function setCell(tab: TableTab, d: number, col: number, text: string): boolean {
+  if (!cellEditable(tab, d, col)) return false;
+  const at = displayRowAt(tab, d) as NonNullable<DisplayRow>;
+  const shown = displayRowValues(tab, d)?.[col] ?? null;
+  if (shown === null ? text === "" : String(shown) === text) return false;
+  if (at.kind === "insert") {
+    tab.pending.inserts[at.index].values[col] = text;
+    return true;
+  }
+  const key = primaryKeyOf(tab, at.index) as PrimaryKeyValue[];
+  const column = tab.columns[col];
+  const original = tab.rows[at.index][col];
+  tab.pending.updates = tab.pending.updates.filter((u) => !(u.column === column && samePrimaryKey(u.primaryKeys, key)));
+  const putBack = original === null ? text === "" : String(original) === text;
+  if (!putBack) tab.pending.updates.push({ primaryKeys: key, column, value: text, original });
+  return true;
 }
 
 /** Loaded row `index`'s primary-key values, or `null` when the key or one of its columns isn't known. */
@@ -131,6 +210,8 @@ function deleteRow(tab: TableTab, d: number): boolean {
   const key = primaryKeyOf(tab, at.index);
   if (!key) return false;
   if (!tab.pending.deletes.some((k) => samePrimaryKey(k, key))) tab.pending.deletes.push(key);
+  // A row to delete keeps none of its edits, as Beekeeper discards them.
+  tab.pending.updates = tab.pending.updates.filter((u) => !samePrimaryKey(u.primaryKeys, key));
   return true;
 }
 
@@ -146,7 +227,7 @@ function buildTableChanges(tab: TableTab): TableChanges {
       });
       return { table: tab.tableName, schema, data: [data] };
     }),
-    updates: [],
+    updates: tab.pending.updates.map(({ primaryKeys, column, value }) => ({ table: tab.tableName, schema, column, primaryKeys, value })),
     deletes: tab.pending.deletes.map((primaryKeys) => ({ table: tab.tableName, schema, primaryKeys })),
   };
 }
@@ -154,15 +235,20 @@ function buildTableChanges(tab: TableTab): TableChanges {
 module.exports = {
   addRow,
   buildTableChanges,
+  cellEditable,
+  cellEditText,
   cloneRow,
   deleteRow,
   displayRowAt,
   displayRowValues,
   displayWindowStart,
+  editedRow,
   editingDisabledReason,
   emptyPendingChanges,
+  isCellEdited,
   isPendingDelete,
   pendingCount,
+  setCell,
   tableOffsetFor,
   visibleInserts,
 };

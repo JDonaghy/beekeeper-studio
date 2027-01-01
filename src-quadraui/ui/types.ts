@@ -4,6 +4,7 @@
 
 import type { PendingChanges } from "./table-edits.ts";
 import type { Document } from "@quadraui/node/app";
+import type { CellEditState } from "@quadraui/node/wire";
 import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
 
 /** One statement's worth of a query tab's last run -- `QueryTab.results` holds one per statement a multi-statement script produced. */
@@ -87,6 +88,8 @@ export interface TableTab {
   pending: PendingChanges;
   /** The grid's selected row, as a display index (`ui/table-edits.ts`), or `null`: what Ctrl+D and Ctrl+Alt+- act on. */
   selectedRow: number | null;
+  /** The cell being edited in place, or `null`: its display row, its `columns` index, and the edit's text and caret (`Table`'s `editing`). */
+  editing: { row: number; col: number; edit: CellEditState } | null;
   /** Absolute index of `rows[0]` in the table's full row set. */
   windowStart: number;
   /** Total row count as the driver reports it (post-filter, once a filter is active); `null` before the first page lands. */

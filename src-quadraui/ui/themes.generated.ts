@@ -19,6 +19,7 @@ export interface ThemeEntry {
 export interface AppColors {
   table_row_added_bg: string;
   table_row_deleted_bg: string;
+  table_cell_edited_bg: string;
 }
 
 export const DEFAULT_THEME_ID = "default-dark";
@@ -108,6 +109,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#112c1fff",
       table_row_deleted_bg: "#651013ff",
+      table_cell_edited_bg: "#452107ff",
     },
   },
   {
@@ -194,6 +196,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#dafbe9ff",
       table_row_deleted_bg: "#ffc8c2ff",
+      table_cell_edited_bg: "#ffd9b5ff",
     },
   },
   {
@@ -280,6 +283,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#1b331eff",
       table_row_deleted_bg: "#6a1115ff",
+      table_cell_edited_bg: "#442b1bff",
     },
   },
   {
@@ -366,6 +370,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#e3f2e1ff",
       table_row_deleted_bg: "#fac8bfff",
+      table_cell_edited_bg: "#ffd7bcff",
     },
   },
   {
@@ -452,6 +457,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#162b18ff",
       table_row_deleted_bg: "#621614ff",
+      table_cell_edited_bg: "#511511ff",
     },
   },
   {
@@ -538,6 +544,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#e7f7e9ff",
       table_row_deleted_bg: "#ffcdc8ff",
+      table_cell_edited_bg: "#ffd9c5ff",
     },
   },
   {
@@ -624,6 +631,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#34382bff",
       table_row_deleted_bg: "#732520ff",
+      table_cell_edited_bg: "#5c2923ff",
     },
   },
   {
@@ -710,6 +718,7 @@ export const THEMES: ThemeEntry[] = [
     app: {
       table_row_added_bg: "#e5ebd6ff",
       table_row_deleted_bg: "#f9c1baff",
+      table_cell_edited_bg: "#ffcebdff",
     },
   },
 ];

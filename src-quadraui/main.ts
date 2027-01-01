@@ -8,7 +8,8 @@
 // current"/"Run selection" dropdown, Format -- over a SQL CodeEditor, over
 // a results area with one result per statement, Ctrl+Enter or Run to
 // execute) and table tabs (a filtered, sorted, paged grid whose rows can
-// be added, cloned and deleted, then applied together or reset:
+// be added, cloned and deleted and whose cells edited in place, then
+// applied together or reset:
 // `ui/table-edits.ts`, `_onTable*`), a status bar (connection name/type,
 // row count, query time) and
 // a menu bar (just the entries that already work: New Tab, Run, Quit,
@@ -63,6 +64,7 @@ import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSumm
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
 import type { Pin, PinScope, PinStore } from "./services/pin-store.ts";
 import type { SettingsStore } from "./services/settings-store.ts";
+import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
@@ -100,12 +102,15 @@ const {
 const {
   addRow,
   buildTableChanges,
+  cellEditable,
+  cellEditText,
   cloneRow,
   deleteRow,
   displayRowValues,
   editingDisabledReason,
   emptyPendingChanges,
   pendingCount,
+  setCell,
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
 const { createStructureTab } = require("./ui/structure.ts");
@@ -1153,6 +1158,7 @@ class BeekeeperQuadraui {
     // same-id re-render with the window merely reset to the (now much
     // smaller) top slice leaves the widget showing nothing.
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, 0, tab.lastLimit);
   }
 
@@ -1217,6 +1223,7 @@ class BeekeeperQuadraui {
     tab.windowStart = 0;
     tab.rows = [];
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, 0, tab.pageSize);
   }
 
@@ -1232,6 +1239,7 @@ class BeekeeperQuadraui {
     tab.windowStart = 0;
     tab.rows = [];
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, 0, size);
   }
 
@@ -1252,6 +1260,7 @@ class BeekeeperQuadraui {
     const offset = Math.max(tab.windowStart - tab.pageSize, 0);
     tab.rows = [];
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, offset, tab.pageSize);
   }
 
@@ -1263,6 +1272,7 @@ class BeekeeperQuadraui {
     if (tab.rowCount !== null && offset >= tab.rowCount) return;
     tab.rows = [];
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, offset, tab.pageSize);
   }
 
@@ -1275,6 +1285,7 @@ class BeekeeperQuadraui {
 
   private _reloadTablePage(tab: TableTab): Promise<void> {
     tab.reloadSeq += 1;
+    tab.editing = null;
     return this._loadTablePage(tab, tab.windowStart, tab.lastLimit);
   }
 
@@ -1307,6 +1318,54 @@ class BeekeeperQuadraui {
   private _onTableSelect(tabId: string, idx: number): void {
     const tab = this._tableTabById(tabId);
     if (tab) tab.selectedRow = idx;
+  }
+
+  /** F2 on a cell: starts its inline edit, if the cell can be edited, from the value it shows. */
+  private _onTableEditRequest(tabId: string, idx: number, col: number): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || !cellEditable(tab, idx, col)) return;
+    const text = cellEditText(tab, idx, col);
+    this._beginTableEdit(tab, idx, col, { text, cursor: Buffer.byteLength(text) });
+  }
+
+  /**
+   * A double-click on a cell: its inline edit, if the cell can be edited.
+   * The grid seeds the edit with the text it paints, "NULL" for a NULL,
+   * so the edit starts from the cell's value instead, as Beekeeper's
+   * editor opens empty on a NULL.
+   */
+  private _onTableEditStart(tabId: string, idx: number, col: number, edit: CellEditState): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab || !cellEditable(tab, idx, col)) return;
+    const text = cellEditText(tab, idx, col);
+    const cursor = text === edit.text ? edit.cursor : Buffer.byteLength(text);
+    this._beginTableEdit(tab, idx, col, { text, cursor });
+  }
+
+  private _beginTableEdit(tab: TableTab, idx: number, col: number, edit: CellEditState): void {
+    tab.selectedRow = idx;
+    tab.editing = { row: idx, col, edit };
+  }
+
+  private _onTableEditChange(tabId: string, edit: CellEditState): void {
+    const tab = this._tableTabById(tabId);
+    if (tab?.editing) tab.editing.edit = edit;
+  }
+
+  /** Enter or Tab on an inline edit: the cell takes the text, as a pending change (`ui/table-edits.ts`'s `setCell`). */
+  private _onTableEditCommit(tabId: string, idx: number, col: number, text: string): void {
+    const tab = this._tableTabById(tabId);
+    if (!tab) return;
+    const editing = tab.editing;
+    tab.editing = null;
+    // The edited cell is the one the edit began on, whatever the grid's cursor says now.
+    if (editing) setCell(tab, editing.row, editing.col, text);
+    else setCell(tab, idx, col, text);
+  }
+
+  private _onTableEditCancel(tabId: string): void {
+    const tab = this._tableTabById(tabId);
+    if (tab) tab.editing = null;
   }
 
   /** "+", Ctrl+N and the row menu's "Add row": an empty row at the top, selected, as Beekeeper adds it. */
@@ -1346,6 +1405,7 @@ class BeekeeperQuadraui {
     tab.rows = [];
     tab.windowStart = 0;
     tab.reloadSeq += 1;
+    tab.editing = null;
     void this._loadTablePage(tab, 0, tab.lastLimit);
   }
 
@@ -1357,6 +1417,7 @@ class BeekeeperQuadraui {
 
   private _resetTableChanges(tab: TableTab): void {
     tab.pending = emptyPendingChanges();
+    tab.editing = null;
     tab.selectedRow = null;
   }
 
@@ -2347,6 +2408,11 @@ class BeekeeperQuadraui {
       onPageNext: (tabId: string) => this._onTablePageNext(tabId),
       onRefresh: (tabId: string) => this._onTableRefresh(tabId),
       onTableSelect: (tabId: string, idx: number) => this._onTableSelect(tabId, idx),
+      onTableEditRequest: (tabId: string, idx: number, col: number) => this._onTableEditRequest(tabId, idx, col),
+      onTableEditStart: (tabId: string, idx: number, col: number, edit: CellEditState) => this._onTableEditStart(tabId, idx, col, edit),
+      onTableEditChange: (tabId: string, edit: CellEditState) => this._onTableEditChange(tabId, edit),
+      onTableEditCommit: (tabId: string, idx: number, col: number, text: string) => this._onTableEditCommit(tabId, idx, col, text),
+      onTableEditCancel: (tabId: string) => this._onTableEditCancel(tabId),
       onTableAddRow: (tabId: string) => this._onTableAddRow(tabId),
       onTableExport: (tabId: string) => this._onTableExport(tabId),
       onTableApply: (tabId: string) => this._onTableApply(tabId),
