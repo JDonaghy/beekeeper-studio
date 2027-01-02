@@ -31,7 +31,7 @@
 // - closing the window or File > Quit with unsaved tabs asks "Close this
 //   window?" first (`_onWindowClose`), unless the user turned that off;
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Pin/Refresh, `_onSidebarContextMenu`), on a saved query
+//   (Open/Copy Name/Pin/Rename/Drop/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row, and on a
 //   table tab also Set as NULL and Add/Clone/Delete row,
@@ -899,7 +899,10 @@ class BeekeeperQuadraui {
     this._contextMenuTarget = { kind: "sidebar-table", index };
     const table = this.tables[index];
     const pinned = !!table && this.pins.some((p) => pinMatches(p, table));
-    this.app.actions.showOverlay("context_menu", { items: sidebarTableMenuItems(pinned) }, position);
+    const isTable = table?.kind === "table";
+    // SQLite can't rename a view (`dialects/sqlite.ts`'s `alter.renameView`).
+    const canRename = !(table?.kind === "view" && this._connectionSpec?.client === "sqlite");
+    this.app.actions.showOverlay("context_menu", { items: sidebarTableMenuItems(pinned, { isTable, canRename }) }, position);
   }
 
   /** The open session's pin scope: its saved connection (0 for an unsaved one) and its database, which for SQLite is the file, as Beekeeper's `defaultDatabase` is. */
@@ -964,8 +967,102 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
     if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
+    if (id === "sidebar-ctx:sql-create") return this._openCreateScript(table);
+    if (id === "sidebar-ctx:rename") return this._renameTable(table);
+    if (id === "sidebar-ctx:drop") return this._dropOrTruncate(table, "drop");
+    if (id === "sidebar-ctx:truncate") return this._dropOrTruncate(table, "truncate");
+    if (id === "sidebar-ctx:duplicate") return this._duplicateTable(table);
     if (id === "sidebar-ctx:pin") return this._pinTable(table);
     if (id === "sidebar-ctx:unpin") return this._unpinTable(table);
+  }
+
+  /** "SQL: Create": a new query tab holding the table's or view's `CREATE` statement, formatted, as Beekeeper's own menu item does. */
+  private _openCreateScript(table: TableInfo): Promise<void> | void {
+    if (!this.session) return;
+    return this.session
+      .createScript(table.name, table.schema, table.kind)
+      .then((script: string) => {
+        this._newTab();
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(script));
+      })
+      .catch((err: Error) => this._pushToast(`An error occured while loading the SQL for '${table.name}' - ${err.message}`, "Error"));
+  }
+
+  /** `sql` through `sql-formatter` for the open driver; the text as it is when the formatter can't read it. */
+  private _formatScript(sql: string): string {
+    try {
+      return formatSql(sql, { language: this._connectionSpec?.client === "postgresql" ? "postgresql" : "sqlite" });
+    } catch {
+      return sql;
+    }
+  }
+
+  /** Reloads the table list after a schema change. The sidebar's rows are keyed by position, so what's expanded or cached by position is dropped. */
+  private _reloadTables(): Promise<void> {
+    const session = this.session;
+    if (!session) return Promise.resolve();
+    return session
+      .listTables()
+      .then((tables: TableInfo[]) => {
+        this.tables = tables;
+        this.expandedTables.clear();
+        this.expandedPins.clear();
+        this.columnsByTable.clear();
+      })
+      .catch((err: Error) => {
+        this.status = `Schema failed: ${err.message}`;
+      });
+  }
+
+  /** Runs a schema change, then reloads the table list and toasts, as Beekeeper's `"<action> completed successfully"` does; a failure toasts the driver's message. */
+  private _schemaChange(action: string, run: () => Promise<void>): Promise<void> {
+    return run()
+      .then(() => this._reloadTables())
+      .then(() => this._pushToast(`${action} completed successfully`, "Success"))
+      .catch((err: Error) => this._pushToast(`Error performing ${action}: ${err.message}`, "Error"));
+  }
+
+  /** The sidebar menu's Rename: asks for the new name, then renames. */
+  private _renameTable(table: TableInfo): void {
+    this._askName(`Rename ${table.kind}`, table.name, (name) => {
+      if (name === "" || name === table.name) return;
+      return this._schemaChange("rename", () => this.session.renameElement(table.name, name, table.schema, table.kind));
+    }, "Apply");
+  }
+
+  /** The sidebar menu's Drop and Truncate: Beekeeper's "Really Drop <name>?" confirm first. */
+  private _dropOrTruncate(table: TableInfo, action: "drop" | "truncate"): Promise<void> {
+    const verb = action === "drop" ? "Drop" : "Truncate";
+    return this.app
+      .confirm(
+        `Really ${verb} ${table.name}?`,
+        "This change cannot be undone",
+        [
+          { id: "cancel", label: "Cancel", is_cancel: true },
+          { id: "confirm", label: `${verb} ${table.name}`, is_default: true },
+        ],
+        "warning",
+      )
+      .then((choice: string) => {
+        if (choice !== "confirm") return;
+        return this._schemaChange(action, () =>
+          action === "drop" ? this.session.dropElement(table.name, table.schema, table.kind) : this.session.truncateTable(table.name, table.schema),
+        );
+      });
+  }
+
+  /** The sidebar menu's Duplicate: asks for the copy's name (`<name>_copy` to start), then copies the table's rows into it. */
+  private _duplicateTable(table: TableInfo): void {
+    this._askName(
+      `Duplicate ${table.name}?`,
+      `${table.name}_copy`,
+      (name) => {
+        if (name === table.name) return this._pushToast("Sorry, you can't duplicate with the same name.", "Warning");
+        if (name === "") return this._pushToast("Please enter a name for the new table.", "Warning");
+        return this._schemaChange("duplicate", () => this.session.duplicateTable(table.name, name, table.schema));
+      },
+      "Duplicate",
+    );
   }
 
   /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
@@ -1936,7 +2033,7 @@ class BeekeeperQuadraui {
    * buttons. Enter in the field and the Save button both call `onSave`
    * with the field's text; Escape and Cancel close it.
    */
-  private _askName(title: string, initial: string, onSave: (name: string) => Promise<void> | void): void {
+  private _askName(title: string, initial: string, onSave: (name: string) => Promise<void> | void, buttonLabel = "Save"): void {
     let name = initial;
     const compact = this._compact;
     const field = () =>
@@ -1954,7 +2051,7 @@ class BeekeeperQuadraui {
       title,
       buttons: [
         { id: "cancel", label: "Cancel", is_cancel: true },
-        { id: "save", label: "Save", is_default: true },
+        { id: "save", label: buttonLabel, is_default: true },
       ],
       onClose: (id: string) => (id === "save" ? onSave(name) : undefined),
       // The content slot holds the field alone; the title and buttons come on top.
