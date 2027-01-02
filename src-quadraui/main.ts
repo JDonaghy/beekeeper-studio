@@ -31,7 +31,7 @@
 // - closing the window or File > Quit with unsaved tabs asks "Close this
 //   window?" first (`_onWindowClose`), unless the user turned that off;
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Pin/Rename/Drop/Refresh, `_onSidebarContextMenu`), on a saved query
+//   (Open/Copy Name/Pin/Hide/Rename/Drop/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row, and on a
 //   table tab also Set as NULL and Add/Clone/Delete row,
@@ -64,6 +64,7 @@ import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
 import type { Pin, PinScope, PinStore } from "./services/pin-store.ts";
+import type { HiddenEntity, HiddenStore } from "./services/hidden-store.ts";
 import type { SettingsStore } from "./services/settings-store.ts";
 import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
@@ -79,11 +80,13 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { Checkbox, Column, Component, keyInfo, keyName, Row, ShellApp, Text, TextField } = require("@quadraui/node/app");
+const { Button, Checkbox, Column, Component, keyInfo, keyName, Row, ShellApp, Text, TextField } = require("@quadraui/node/app");
 const { getCurrentCtx } = require("@quadraui/node");
 const { renderSidebar, sidebarTableMenuItems } = require("./ui/sidebar.ts");
 const { pinMatches } = require("./services/pin-store.ts");
 const { createMemoryPinStore } = require("./services/memory-pin-store.ts");
+const { hiddenMatches } = require("./services/hidden-store.ts");
+const { createMemoryHiddenStore } = require("./services/memory-hidden-store.ts");
 const { createMemorySettingsStore } = require("./services/memory-settings-store.ts");
 const { DONT_CONFIRM_WINDOW_CLOSE } = require("./services/settings-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
@@ -151,6 +154,9 @@ const createNativeServices = _native.createNativeServices ?? _native.default.cre
 /** `onTick`'s own cadence, in seconds -- `@quadraui/node/examples/db_client_app.ts`'s own `DB_TICK_INTERVAL`. */
 const TOAST_TICK_INTERVAL = 0.1;
 /** Ticks a toast stays up before auto-dismissing (~2.4s) -- the same constant that example uses for its own toast. */
+/** The most rows the Hidden Entities dialog shows at once; the rest follow as these are unhidden. */
+const HIDDEN_DIALOG_MAX_ROWS = 10;
+
 const TOAST_TICKS = 24;
 /** The single toast id every `_pushToast` call shows -- a newer toast replaces whichever one is still open and restarts its countdown, same convention the example above follows. */
 const TOAST_ID = "toast";
@@ -237,12 +243,16 @@ class BeekeeperQuadraui {
   queryStore: QueryStore;
   /** Where a saved connection's pins are kept. */
   pinStore: PinStore;
+  /** Where a saved connection's hidden entities are kept. */
+  hiddenStore: HiddenStore;
   /** Where user settings are read from and saved. */
   settingsStore: SettingsStore;
   /** Whether closing the window with unsaved tabs asks first: Beekeeper's "Confirm Before Closing Unsaved Tabs", the inverse of its `dontConfirmWindowClose` setting. */
   confirmWindowClose = true;
   /** Where an unsaved connection's pins are kept: in memory, fresh on each connect, so they last until it disconnects, as in Beekeeper. */
   private _sessionPins: PinStore = createMemoryPinStore();
+  /** Where an unsaved connection's hidden entities are kept, likewise. */
+  private _sessionHidden: HiddenStore = createMemoryHiddenStore();
   session: DbSession | null = null;
   /** The live session's own `ConnectionSpec`, set by `_onConnectClick` on success -- what `_reconnect` (the lost-connection dialog's own Reconnect) opens a fresh session against. `null` before the first successful connect. */
   private _connectionSpec: ConnectionSpec | null = null;
@@ -264,6 +274,8 @@ class BeekeeperQuadraui {
   columnsByTable: ColumnsByTable = new Map();
   /** The open database's pins, in position order (`ui/sidebar.ts`'s Pinned list). */
   pins: Pin[] = [];
+  /** The open database's hidden entities, which the Entities list leaves out. */
+  hidden: HiddenEntity[] = [];
   /** The Pinned list's expanded rows, by table index. */
   expandedPins: Set<number> = new Set();
   /** Narrows the tables panel's tree to names containing this (case-insensitive) -- `ui/sidebar.ts`'s own filter box. */
@@ -341,6 +353,7 @@ class BeekeeperQuadraui {
     queryStore?: QueryStore,
     pinStore?: PinStore,
     settingsStore?: SettingsStore,
+    hiddenStore?: HiddenStore,
   ) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
@@ -350,6 +363,8 @@ class BeekeeperQuadraui {
         ? require("./services/memory-query-store.ts").createMemoryQueryStore()
         : require("./services/local-query-store.ts").createLocalQueryStore());
     this.pinStore = pinStore ?? (connectionStore ? createMemoryPinStore() : require("./services/local-pin-store.ts").createLocalPinStore());
+    this.hiddenStore =
+      hiddenStore ?? (connectionStore ? createMemoryHiddenStore() : require("./services/local-hidden-store.ts").createLocalHiddenStore());
     this.settingsStore =
       settingsStore ?? (connectionStore ? createMemorySettingsStore() : require("./services/local-settings-store.ts").createLocalSettingsStore());
     this.app = new ShellApp(width, height, {
@@ -632,7 +647,8 @@ class BeekeeperQuadraui {
             this.status = `Schema failed: ${err.message}`;
           });
         this._sessionPins = createMemoryPinStore();
-        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory(), this._loadPins()]).then(() => {});
+        this._sessionHidden = createMemoryHiddenStore();
+        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory(), this._loadPins(), this._loadHidden()]).then(() => {});
       })
       .catch((err: Error) => {
         this.status = `Connect failed: ${err.message}`;
@@ -731,6 +747,7 @@ class BeekeeperQuadraui {
       this.expandedTables = new Set();
       this.columnsByTable = new Map();
       this.pins = [];
+      this.hidden = [];
       this.expandedPins = new Set();
       this.sidebarFilter = "";
       this.tabs = [];
@@ -930,6 +947,79 @@ class BeekeeperQuadraui {
       });
   }
 
+  /** Where the open connection's hidden entities live: the hidden store for a saved connection, else this session's memory. */
+  private _hiddenFor(): HiddenStore {
+    return this.connectionId !== null ? this.hiddenStore : this._sessionHidden;
+  }
+
+  private _loadHidden(): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._hiddenFor()
+      .list(scope)
+      .then((hidden) => {
+        this.hidden = hidden;
+      })
+      .catch((err: Error) => {
+        this.status = `Hidden entities failed: ${err.message}`;
+      });
+  }
+
+  /** The sidebar menu's Hide: takes `table` out of the Entities list. */
+  private _hideTable(table: TableInfo): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._hiddenFor()
+      .add(scope, table)
+      .then(() => this._loadHidden())
+      .catch((err: Error) => {
+        this.status = `Hide failed: ${err.message}`;
+      });
+  }
+
+  /** The Hidden Entities dialog's Unhide. */
+  private _unhideTable(hidden: HiddenEntity): Promise<void> {
+    return this._hiddenFor()
+      .remove(hidden.id)
+      .then(() => this._loadHidden())
+      .then(() => this._showHiddenDialog())
+      .catch((err: Error) => {
+        this.status = `Unhide failed: ${err.message}`;
+      });
+  }
+
+  /**
+   * Beekeeper's "Hidden Entities" dialog: each hidden entity with an Unhide
+   * button, or "No hidden entities". `showDialog` fixes the height when it
+   * opens, so an unhide calls this again, which replaces the open dialog.
+   */
+  private _showHiddenDialog(): void {
+    const compact = this._compact;
+    // Layout sizes are pixels (a terminal row is 16, a column 8); the dialog's own size is cells on a terminal.
+    const rowPx = compact ? 16 : 30;
+    const shown = this.hidden.slice(0, HIDDEN_DIALOG_MAX_ROWS);
+    const content = () =>
+      shown.length === 0
+        ? Text("No hidden entities")
+        : Column(
+            shown.map((entity, i) =>
+              Row(
+                [
+                  Text(`${entity.kind === "view" ? "VW" : "TBL"} ${entity.name}`, { size: "1fr", valign: "Center" }),
+                  Button("Unhide", { id: `hidden:unhide:${i}`, size: 80, variant: "Secondary", onClick: () => this._unhideTable(entity) }),
+                ],
+                { size: rowPx, gap: 8 },
+              ),
+            ),
+          );
+    this.app.showDialog(new DialogView(content), {
+      title: "Hidden Entities",
+      buttons: [{ id: "close", label: "Close", is_cancel: true, is_default: true }],
+      width: compact ? 60 : 420,
+      height: Math.max(1, shown.length) * (compact ? 1 : rowPx),
+    });
+  }
+
   /** The sidebar menu's Pin: adds `table` to the end of the Pinned list. */
   private _pinTable(table: TableInfo): Promise<void> {
     const scope = this._pinScope();
@@ -972,6 +1062,7 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:drop") return this._dropOrTruncate(table, "drop");
     if (id === "sidebar-ctx:truncate") return this._dropOrTruncate(table, "truncate");
     if (id === "sidebar-ctx:duplicate") return this._duplicateTable(table);
+    if (id === "sidebar-ctx:hide") return this._hideTable(table);
     if (id === "sidebar-ctx:pin") return this._pinTable(table);
     if (id === "sidebar-ctx:unpin") return this._unpinTable(table);
   }
@@ -2468,6 +2559,8 @@ class BeekeeperQuadraui {
       expandedPins: this.expandedPins,
       columnsByTable: this.columnsByTable,
       pins: this.pins,
+      hidden: this.hidden,
+      onViewHidden: () => this._showHiddenDialog(),
       filterQuery: this.sidebarFilter,
       onFilterChange: (value: string) => (this.sidebarFilter = value),
       onToggleExpand: (path: number[]) => this._toggleTable(path),
