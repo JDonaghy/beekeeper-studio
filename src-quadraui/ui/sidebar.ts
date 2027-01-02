@@ -30,12 +30,14 @@
 // picked item's id, never which row's menu it came from.
 
 import type { ColumnInfo, TableInfo } from "../services/db.ts";
+import type { HiddenEntity } from "../services/hidden-store.ts";
 import type { Pin } from "../services/pin-store.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
-const { Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
+const { Button, Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
 const { cell, HEADING_PT } = require("./util.ts");
 const { pinMatches } = require("../services/pin-store.ts");
+const { hiddenMatches } = require("../services/hidden-store.ts");
 
 export type ColumnsByTable = Map<number, ColumnInfo[] | "loading">;
 
@@ -50,8 +52,8 @@ const HEADER_PATH_BASE = 60_000;
  * itself; a quadraui `Tree` row has no buttons of its own, so Pin and Unpin
  * are menu items here. Beekeeper warns when Truncate or Duplicate is picked
  * on a view; here they're dimmed instead. Rename is dimmed where the driver
- * can't rename the element (a SQLite view). "Import from File" and "Hide"
- * aren't here: the first is a paid feature, the second isn't built yet.
+ * can't rename the element (a SQLite view). "Import from File" isn't here:
+ * it's a paid feature.
  */
 function sidebarTableMenuItems(pinned: boolean, options: { isTable: boolean; canRename: boolean }) {
   return [
@@ -61,6 +63,7 @@ function sidebarTableMenuItems(pinned: boolean, options: { isTable: boolean; can
     { id: null, label: cell("") },
     { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
     pinned ? { id: "sidebar-ctx:unpin", label: cell("Unpin") } : { id: "sidebar-ctx:pin", label: cell("Pin") },
+    { id: "sidebar-ctx:hide", label: cell("Hide") },
     { id: null, label: cell("") },
     { id: "sidebar-ctx:sql-create", label: cell("SQL: Create") },
     { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
@@ -81,6 +84,10 @@ interface SidebarOptions {
   columnsByTable: ColumnsByTable;
   /** The open database's pins, in position order. */
   pins: Pin[];
+  /** The open database's hidden entities: left out of the Entities list, counted under it. */
+  hidden: HiddenEntity[];
+  /** Opens the Hidden Entities dialog. */
+  onViewHidden: () => void;
   filterQuery: string;
   onFilterChange: (value: string) => void;
   onToggleExpand: (path: number[]) => Promise<void> | void;
@@ -114,12 +121,18 @@ interface TableEntry {
   index: number;
 }
 
-/** `tables` filtered to those whose name contains `filterQuery` (case-insensitive), each still carrying its original index. */
-function visibleEntries(tables: TableInfo[], filterQuery: string): TableEntry[] {
+/** `tables` without the `hidden` ones, filtered to those whose name contains `filterQuery` (case-insensitive), each still carrying its original index. */
+function visibleEntries(tables: TableInfo[], filterQuery: string, hidden: HiddenEntity[]): TableEntry[] {
   const query = filterQuery.trim().toLowerCase();
   return tables
     .map((table, index) => ({ table, index }))
+    .filter(({ table }) => !hidden.some((h) => hiddenMatches(h, table)))
     .filter(({ table }) => query === "" || table.name.toLowerCase().includes(query));
+}
+
+/** How many of `hidden` name a table in `tables`: the count Beekeeper shows under the list. */
+function hiddenCount(tables: TableInfo[], hidden: HiddenEntity[]): number {
+  return tables.filter((table) => hidden.some((h) => hiddenMatches(h, table))).length;
 }
 
 /** `pins` resolved to the tables they name, in pin order; a pin whose table is gone is left out, as Beekeeper's `orderedPins` does. */
@@ -179,7 +192,7 @@ function tableRows(rows: unknown[], entry: TableEntry, indent: number, expanded:
 }
 
 function treeRows(options: SidebarOptions) {
-  const groups = groupBySchema(visibleEntries(options.tables, options.filterQuery));
+  const groups = groupBySchema(visibleEntries(options.tables, options.filterQuery, options.hidden));
   const showHeaders = groups.size > 1;
   const indent = showHeaders ? 1 : 0;
   const rows: unknown[] = [];
@@ -255,7 +268,7 @@ function renderSidebar(options: SidebarOptions) {
       if (!isHeaderPath(path) && path.length === 1) options.onContextMenu(path[0], position);
     },
   });
-  const shown = visibleEntries(options.tables, options.filterQuery).length;
+  const shown = visibleEntries(options.tables, options.filterQuery, options.hidden).length;
   const entities = listHeading("sidebar:entities", "ENTITIES", shown, options.compact);
   const children: unknown[] = [filter];
 
@@ -277,6 +290,21 @@ function renderSidebar(options: SidebarOptions) {
     );
   }
   children.push(entities, tree);
+  // Beekeeper's "N hidden. View hidden." line, under the list, off while
+  // filtering. The terminal sidebar is too narrow for the second half of it,
+  // so that's the tooltip.
+  const hiddenTotal = hiddenCount(options.tables, options.hidden);
+  if (hiddenTotal > 0 && options.filterQuery === "") {
+    children.push(
+      Button(`${hiddenTotal} hidden`, {
+        id: "sidebar:hidden",
+        size: options.compact ? 16 : 26,
+        variant: "Ghost",
+        tooltip: "View hidden",
+        onClick: () => options.onViewHidden(),
+      }),
+    );
+  }
   return Column(children, { padding: options.compact ? undefined : { x: 8, y: 6 }, gap: options.compact ? 0 : 4 });
 }
 
