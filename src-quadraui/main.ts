@@ -70,6 +70,7 @@ import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
+import type { Appearance } from "./ui/settings.ts";
 import type { NewTableTab, QueryResultSet, QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
 import type { MenuRect } from "./ui/tabs.ts";
 import type { ThemeEntry } from "./ui/themes.generated.ts";
@@ -88,7 +89,7 @@ const { createMemoryPinStore } = require("./services/memory-pin-store.ts");
 const { hiddenMatches } = require("./services/hidden-store.ts");
 const { createMemoryHiddenStore } = require("./services/memory-hidden-store.ts");
 const { createMemorySettingsStore } = require("./services/memory-settings-store.ts");
-const { DONT_CONFIRM_WINDOW_CLOSE } = require("./services/settings-store.ts");
+const { APPEARANCE, DONT_CONFIRM_WINDOW_CLOSE, THEME_ID } = require("./services/settings-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
 const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
@@ -149,6 +150,7 @@ const {
   toggleKeyUnique,
 } = require("./ui/structure-keys.ts");
 const { createStructureTab } = require("./ui/structure.ts");
+const { createSettingsTab, resolveThemeId, splitThemeId, toAppearance } = require("./ui/settings.ts");
 const {
   addStructureColumn,
   buildAlterRequest,
@@ -381,6 +383,9 @@ class BeekeeperQuadraui {
 
   /** The id of whichever `ui/themes.generated.ts` entry is currently applied -- `DEFAULT_THEME_ID` until the View > Theme menu changes it. */
   themeId: string = DEFAULT_THEME_ID;
+  /** Beekeeper's `themeId` and `appearance` settings: the family, and whether it follows the OS. `themeId` above is what they resolve to. */
+  themeFamily = "default";
+  appearance: Appearance = "dark";
 
   // 30 rows (M1's default) is enough for three flat widgets but not for a
   // menu bar, sidebar/tabs and status bar stacked at once -- too short and
@@ -470,13 +475,61 @@ class BeekeeperQuadraui {
   // waits on exactly those promises.
 
   /** Reads the settings the shell uses; a store that fails keeps the defaults. */
-  private _loadSettings(): Promise<void> {
-    return this.settingsStore
-      .getBool(DONT_CONFIRM_WINDOW_CLOSE, false)
-      .then((dontConfirm) => {
-        this.confirmWindowClose = !dontConfirm;
-      })
-      .catch(() => undefined);
+  private async _loadSettings(): Promise<void> {
+    try {
+      this.confirmWindowClose = !(await this.settingsStore.getBool(DONT_CONFIRM_WINDOW_CLOSE, false));
+    } catch {
+      // Keeps the default.
+    }
+    try {
+      const family = await this.settingsStore.getString(THEME_ID, this.themeFamily);
+      const appearance = toAppearance(await this.settingsStore.getString(APPEARANCE, this.appearance));
+      this.themeFamily = family;
+      this.appearance = appearance;
+      this._applyTheme(resolveThemeId(THEMES, family, appearance, this._systemDark()));
+    } catch {
+      // Keeps the default theme.
+    }
+  }
+
+  /** Whether the OS prefers a dark appearance. The headless backend reads `$COLORFGBG` and raises without it; that reads as dark, the fork's default. */
+  private _systemDark(): boolean {
+    try {
+      return !!(this.app.qui.systemTheme() as { dark?: boolean }).dark;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Settings > Theme and Appearance, and View > Theme: the theme a family
+   * and appearance stand for is applied (deferred past the current dispatch,
+   * as `_applyTheme`'s caller must) and both are saved as Beekeeper's
+   * `themeId` and `appearance`.
+   */
+  private _chooseTheme(family: string, appearance: Appearance): Promise<void> {
+    this.themeFamily = family;
+    this.appearance = appearance;
+    const id = resolveThemeId(THEMES, family, appearance, this._systemDark());
+    return Promise.resolve()
+      .then(() => this._applyTheme(id))
+      .then(() => Promise.all([this.settingsStore.setString(THEME_ID, family), this.settingsStore.setString(APPEARANCE, appearance)]))
+      .then(() => undefined)
+      .catch((err: Error) => {
+        this.status = `Settings Error: ${err.message}`;
+        this._pushToast(this.status, "Error");
+      });
+  }
+
+  /** The activity bar's Settings item: opens the Settings tab, or shows the one already open. */
+  private _openSettingsTab(): void {
+    const existing = this.tabs.findIndex((t) => t.kind === "settings");
+    if (existing !== -1) {
+      this.activeTabIndex = existing;
+      return;
+    }
+    this.tabs.push(createSettingsTab());
+    this.activeTabIndex = this.tabs.length - 1;
   }
 
   /** View > Confirm Before Closing Unsaved Tabs, and the close dialog's "Don't show this again": saved as Beekeeper's `dontConfirmWindowClose`. */
@@ -2360,6 +2413,7 @@ class BeekeeperQuadraui {
       this.activeTabIndex = index + 1;
       return;
     }
+    if (source.kind === "settings") return;
     if (source.kind === "new-table") return this._openNewTableTab();
     if (source.kind === "structure") {
       this._structureTabSeq += 1;
@@ -2802,8 +2856,8 @@ class BeekeeperQuadraui {
       // this defers past the current dispatch itself, on a microtask
       // (the handler's own returned promise settles before this app's
       // render, same as everything else below that returns one).
-      const id = itemId.slice("menu:theme:".length);
-      return Promise.resolve().then(() => this._applyTheme(id));
+      const theme = splitThemeId(THEMES, itemId.slice("menu:theme:".length));
+      if (theme) return this._chooseTheme(theme.family, theme.dark ? "dark" : "light");
     }
   }
 
@@ -2936,10 +2990,7 @@ class BeekeeperQuadraui {
     if ("PanelChanged" in obj) {
       this.activePanel = (obj.PanelChanged as { panel_id: string }).panel_id;
     } else if ("BottomItemClicked" in obj && (obj.BottomItemClicked as { id: string }).id === BOTTOM_SETTINGS) {
-      // No settings screen in this tier yet -- honest placeholder rather
-      // than a fake form, the same convention `_onMenuActivate`'s default
-      // branch below follows.
-      this.status = "Settings (not wired yet)";
+      this._openSettingsTab();
     }
   }
 
@@ -3093,6 +3144,12 @@ class BeekeeperQuadraui {
       onStructureEditChange: (tabId: string, edit: CellEditState) => this._onStructureEditChange(tabId, edit),
       onStructureEditCommit: (tabId: string, row: number, col: number, text: string) => this._onStructureEditCommit(tabId, row, col, text),
       onStructureEditCancel: (tabId: string) => this._onStructureEditCancel(tabId),
+      settingsState: () => ({ themes: THEMES, family: this.themeFamily, appearance: this.appearance, confirmWindowClose: this.confirmWindowClose }),
+      settingsHandlers: {
+        onTheme: (family: string) => this._chooseTheme(family, this.appearance),
+        onAppearance: (appearance: Appearance) => this._chooseTheme(this.themeFamily, appearance),
+        onConfirmWindowClose: (enabled: boolean) => this._setConfirmWindowClose(enabled),
+      },
       onNewTableName: (tabId: string, value: string) => this._onNewTableName(tabId, value),
       onNewTableSchema: (tabId: string, value: string) => this._onNewTableSchema(tabId, value),
       onNewTableSelect: (tabId: string, row: number) => this._onNewTableSelect(tabId, row),

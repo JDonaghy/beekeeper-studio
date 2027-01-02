@@ -4,13 +4,21 @@
 
 import type { SettingsStore } from "./settings-store.ts";
 
-export function createMemorySettingsStore(initial: Record<string, boolean> = {}): SettingsStore {
+export function createMemorySettingsStore(initial: Record<string, boolean | string> = {}): SettingsStore {
   const values = new Map(Object.entries(initial));
   return {
     async getBool(key: string, fallback: boolean) {
-      return values.get(key) ?? fallback;
+      const value = values.get(key);
+      return typeof value === "boolean" ? value : fallback;
     },
     async setBool(key: string, value: boolean) {
+      values.set(key, value);
+    },
+    async getString(key: string, fallback: string) {
+      const value = values.get(key);
+      return typeof value === "string" ? value : fallback;
+    },
+    async setString(key: string, value: string) {
       values.set(key, value);
     },
   };

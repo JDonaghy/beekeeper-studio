@@ -29,5 +29,15 @@ export function createLocalSettingsStore(dbPath?: string): SettingsStore {
       setting.value = value;
       await setting.save();
     },
+    async getString(key: string, fallback: string) {
+      const setting = await row(key);
+      return setting && typeof setting.value === "string" ? setting.value : fallback;
+    },
+    async setString(key: string, value: string) {
+      const setting = await row(key);
+      if (!setting) return;
+      setting.value = value;
+      await setting.save();
+    },
   };
 }
