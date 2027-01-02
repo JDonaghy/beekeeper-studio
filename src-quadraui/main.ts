@@ -118,7 +118,21 @@ const {
   setCellNull,
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
+const { cell } = require("./ui/util.ts");
 const { createStructureTab } = require("./ui/structure.ts");
+const {
+  addStructureColumn,
+  buildAlterRequest,
+  setStructureCell,
+  structureCanDrop,
+  structureCellEditable,
+  structureCellEditText,
+  structurePendingCount,
+  structureRows,
+  toggleStructureDrop,
+  toggleStructureNullable,
+  emptyPendingStructure,
+} = require("./ui/structure-edits.ts");
 const { exportDialogSize, exportDialogTitle, exportRequest, newExportForm, renderExportDialog } = require("./ui/export-dialog.ts");
 const { DOWNLOAD_FORMATS, clipboardContents, downloadContents, downloadFileName, downloadMenuItems, downloadTitle, parseDownloadItem } = require("./ui/result-download.ts");
 
@@ -206,6 +220,7 @@ function isConnectionLostError(message: string): boolean {
 type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
   | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number; /** The right-clicked column's index into the result's columns, `null` on the row numbers. */ col: number | null }
+  | { kind: "structure-row"; tabId: string; row: number }
   | { kind: "tab"; index: number }
   | { kind: "saved-query"; id: number }
   | { kind: "history"; id: number };
@@ -904,7 +919,142 @@ class BeekeeperQuadraui {
     const tab = this._structureTabById(tabId);
     if (!tab) return;
     tab.structure = null;
+    tab.applyError = null;
     return this._loadStructure(tab);
+  }
+
+  private _onStructureSelect(tabId: string, row: number): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) tab.selectedRow = row;
+  }
+
+  /** The Nullable cell has no text to edit: F2 and a double-click on it flip it. Any other editable cell starts its inline edit. */
+  private _beginStructureEdit(tab: StructureTab, row: number, col: number, edit: CellEditState | null): void {
+    if (!structureCellEditable(tab, row, col)) return;
+    tab.selectedRow = row;
+    if (col === 2) {
+      toggleStructureNullable(tab, row);
+      return;
+    }
+    const text = structureCellEditText(tab, row, col);
+    // The grid seeds a double-click with the text it paints ("(NULL)" for no default), so the edit starts from the value instead.
+    const cursor = edit && text === edit.text ? edit.cursor : Buffer.byteLength(text);
+    tab.editing = { row, col, edit: { text, cursor } };
+  }
+
+  private _onStructureEditRequest(tabId: string, row: number, col: number): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._beginStructureEdit(tab, row, col, null);
+  }
+
+  private _onStructureEditStart(tabId: string, row: number, col: number, edit: CellEditState): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._beginStructureEdit(tab, row, col, edit);
+  }
+
+  private _onStructureEditChange(tabId: string, edit: CellEditState): void {
+    const tab = this._structureTabById(tabId);
+    if (tab?.editing) tab.editing.edit = edit;
+  }
+
+  /** Enter or Tab on an inline edit: the cell takes the text, as a pending change (`ui/structure-edits.ts`'s `setStructureCell`). */
+  private _onStructureEditCommit(tabId: string, row: number, col: number, text: string): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab) return;
+    const editing = tab.editing;
+    tab.editing = null;
+    // The edited cell is the one the edit began on, whatever the grid's cursor says now.
+    if (editing) setStructureCell(tab, editing.row, editing.col, text);
+    else setStructureCell(tab, row, col, text);
+  }
+
+  private _onStructureEditCancel(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) tab.editing = null;
+  }
+
+  /** The Columns grid's row menu: Beekeeper's trash button, as a menu item. */
+  private _onStructureContextMenu(tabId: string, row: number, position: { x: number; y: number }): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab || tab.activePill !== "columns") return;
+    tab.selectedRow = row;
+    this._contextMenuTarget = { kind: "structure-row", tabId, row };
+    const at = structureRows(tab)[row];
+    const label = at?.kind === "add" ? "Delete column" : at?.dropped ? "Restore column" : "Remove column";
+    this.app.actions.showOverlay("context_menu", { items: [{ id: "structure-ctx:drop", label: cell(label), disabled: !structureCanDrop(tab, row) }] }, position);
+  }
+
+  private _onStructureContextPick(id: string): void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "structure-row" || id !== "structure-ctx:drop") return;
+    const tab = this._structureTabById(target.tabId);
+    if (!tab) return;
+    toggleStructureDrop(tab, target.row);
+    tab.selectedRow = null;
+  }
+
+  /** "+": a new column at the end of the grid, selected. */
+  private _onStructureAdd(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab || tab.activePill !== "columns") return;
+    const row = addStructureColumn(tab);
+    if (row === null) return;
+    tab.selectedRow = row;
+  }
+
+  private _onStructureReset(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._resetStructureChanges(tab);
+  }
+
+  private _resetStructureChanges(tab: StructureTab): void {
+    tab.pending = emptyPendingStructure();
+    tab.editing = null;
+    tab.selectedRow = null;
+    tab.applyError = null;
+  }
+
+  /**
+   * Apply and Ctrl+S: sends every pending column change at once, then reloads
+   * the structure and the sidebar's columns for the table. On an error nothing
+   * was applied, the changes stay pending and the message shows under the grid.
+   */
+  private _onStructureApply(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    const session = this.session;
+    if (!tab || !session || structurePendingCount(tab.pending) === 0) return;
+    tab.applyError = null;
+    return session
+      .alterTable(buildAlterRequest(tab))
+      .then(() => {
+        this._resetStructureChanges(tab);
+        this._pushToast(`${tab.tableName} Updated`, "Success");
+        const index = this._tableIndex(tab.tableName, tab.schema);
+        if (index !== -1) this.columnsByTable.delete(index);
+        tab.structure = null;
+        return this._loadStructure(tab);
+      })
+      .catch((err: Error) => {
+        tab.applyError = err.message;
+      });
+  }
+
+  /** Copy SQL: the `ALTER` statements for the pending changes, formatted, in a new query tab. */
+  private _onStructureCopySql(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    const session = this.session;
+    if (!tab || !session || structurePendingCount(tab.pending) === 0) return;
+    tab.applyError = null;
+    return session
+      .alterTableSql(buildAlterRequest(tab))
+      .then((sql: string) => {
+        this._newTab();
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(sql));
+      })
+      .catch((err: Error) => {
+        tab.applyError = err.message;
+      });
   }
 
   private _tableTabById(tabId: string): TableTab | undefined {
@@ -2095,6 +2245,7 @@ class BeekeeperQuadraui {
   private _saveTab(index: number): Promise<void> | void {
     const tab = this.tabs[index];
     if (tab?.kind === "table") return this._onTableApply(tab.id);
+    if (tab?.kind === "structure") return this._onStructureApply(tab.id);
     if (!tab || tab.kind !== "query") return;
     if (tab.savedQueryId !== null) return this._writeSavedQuery(tab, tab.title);
     this._askName("Saved Query Name", "", (title) => this._writeSavedQuery(tab, title));
@@ -2412,6 +2563,7 @@ class BeekeeperQuadraui {
       // render, not the moment the promise settles; nothing here awaits it.
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:") || id.startsWith("table-ctx:")) this._onResultContextPick(id);
+      else if (id.startsWith("structure-ctx:")) this._onStructureContextPick(id);
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
       else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
@@ -2653,6 +2805,17 @@ class BeekeeperQuadraui {
       onStructurePill: (tabId: string, pill: StructurePill) => this._onStructurePill(tabId, pill),
       onStructureOpenData: (tabId: string) => this._onOpenDataFromStructure(tabId),
       onStructureRefresh: (tabId: string) => this._onStructureRefresh(tabId),
+      onStructureSelect: (tabId: string, row: number) => this._onStructureSelect(tabId, row),
+      onStructureEditRequest: (tabId: string, row: number, col: number) => this._onStructureEditRequest(tabId, row, col),
+      onStructureEditStart: (tabId: string, row: number, col: number, edit: CellEditState) => this._onStructureEditStart(tabId, row, col, edit),
+      onStructureEditChange: (tabId: string, edit: CellEditState) => this._onStructureEditChange(tabId, edit),
+      onStructureEditCommit: (tabId: string, row: number, col: number, text: string) => this._onStructureEditCommit(tabId, row, col, text),
+      onStructureEditCancel: (tabId: string) => this._onStructureEditCancel(tabId),
+      onStructureContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => this._onStructureContextMenu(tabId, row, position),
+      onStructureAdd: (tabId: string) => this._onStructureAdd(tabId),
+      onStructureApply: (tabId: string) => this._onStructureApply(tabId),
+      onStructureReset: (tabId: string) => this._onStructureReset(tabId),
+      onStructureCopySql: (tabId: string) => this._onStructureCopySql(tabId),
       onClose: (index: number) => this._closeTab(index),
       onReorder: (fromIndex: number, toIndex: number) => this._onTabReorder(fromIndex, toIndex),
       onTabContextMenu: (index: number, position: { x: number; y: number }) => this._onTabContextMenu(index, position),
