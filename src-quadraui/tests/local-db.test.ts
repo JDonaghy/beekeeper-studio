@@ -459,3 +459,46 @@ test("alterIndex adds and drops indexes on a real SQLite file; alterRelation bui
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("createTable: newTableDefaults says what a new table starts from; createTableSql and createTable build and run Beekeeper's CREATE TABLE on a real SQLite file", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-"));
+  const dbPath = path.join(dir, "empty.sqlite");
+  const { DatabaseSync } = require("node:sqlite");
+  new DatabaseSync(dbPath).close();
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  try {
+    const defaults = await session.newTableDefaults();
+    assert.equal(defaults.allowed, true);
+    assert.equal(defaults.name, "untitled_table");
+    assert.equal(defaults.defaultSchema, null);
+    assert.deepEqual(defaults.columns.map((c) => [c.name, c.dataType, c.nullable, c.primaryKey]), [
+      ["id", "autoincrement", false, true],
+      ["created_at", "datetime", false, false],
+    ]);
+    assert.equal(defaults.columns[1].defaultValue, "CURRENT_TIMESTAMP");
+    assert.deepEqual([defaults.nullable, defaults.defaultValue, defaults.comments], [true, true, false]); // SQLite has no column comments
+
+    const request = {
+      name: "widgets",
+      schema: null,
+      columns: [
+        ...defaults.columns,
+        { name: "label", dataType: "text", nullable: true, defaultValue: null, primaryKey: false, comment: null },
+      ],
+    };
+    const sql = await session.createTableSql(request);
+    assert.match(sql, /create table `widgets`/i);
+    assert.match(sql, /`label` text/);
+    assert.deepEqual((await session.listTables()).map((t) => t.name), [], "the SQL alone creates nothing");
+
+    await session.createTable(request);
+    // An autoincrement column makes SQLite add its own sqlite_sequence table too.
+    assert.deepEqual((await session.listTables()).map((t) => t.name).filter((n) => n !== "sqlite_sequence"), ["widgets"]);
+    const structure = await session.describeTable("widgets", null, "table");
+    assert.deepEqual(structure.columns.map((c) => c.name), ["id", "created_at", "label"]);
+
+    await assert.rejects(session.createTable(request), /already exists/i);
+  } finally {
+    await session.close();
+  }
+});

@@ -35,6 +35,8 @@ function renderStatusBar(status: string, activeTab?: Tab, connectionType?: strin
       if (activeTab.rowCount !== null) right.push(segment(`${activeTab.rowCount} row(s)`));
     } else if (activeTab.kind === "structure") {
       if (!activeTab.structure && !activeTab.error) right.push(segment("Loading..."));
+    } else if (activeTab.kind === "new-table") {
+      // Nothing to report: the tab is a form, not a result.
     } else {
       const result = activeTab.results[activeTab.activeResultIndex];
       if (result) right.push(segment(`${result.rowCount} row(s)`));
