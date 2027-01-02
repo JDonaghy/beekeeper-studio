@@ -14,11 +14,12 @@ function themeMenuItems(themes: readonly ThemeEntry[], activeThemeId: string) {
   );
 }
 
-function renderMenuBar(onActivate: (itemId: string) => void, themes: readonly ThemeEntry[], activeThemeId: string, confirmWindowClose = true) {
+function renderMenuBar(onActivate: (itemId: string) => void, themes: readonly ThemeEntry[], activeThemeId: string, confirmWindowClose = true, connected = false) {
   return MenuBar(
     [
       Menu("&File", [
         MenuItem("New Tab", { id: "menu:new-tab" }),
+        MenuItem("New Table", { id: "menu:new-table", enabled: connected }),
         MenuSeparator(),
         MenuItem("Quit", { id: "menu:quit" }),
       ]),

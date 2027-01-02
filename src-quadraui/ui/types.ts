@@ -7,7 +7,7 @@ import type { PendingStructure } from "./structure-edits.ts";
 import type { PendingIndexes, PendingRelations } from "./structure-keys.ts";
 import type { Document } from "@quadraui/node/app";
 import type { CellEditState } from "@quadraui/node/wire";
-import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
+import type { CellValue, ColumnInfo, NewTableColumn, NewTableDefaults, TableStructure } from "../services/db.ts";
 
 /** One statement's worth of a query tab's last run -- `QueryTab.results` holds one per statement a multi-statement script produced. */
 export interface QueryResultSet {
@@ -172,4 +172,25 @@ export interface StructureTab {
   applyError: string | null;
 }
 
-export type Tab = QueryTab | TableTab | StructureTab;
+/** Beekeeper's table builder: a table being designed, not yet created (`ui/new-table.ts`). */
+export interface NewTableTab {
+  kind: "new-table";
+  id: string;
+  title: string;
+  /** What the driver starts a new table from and allows; `null` until `DbSession.newTableDefaults` answers. */
+  defaults: NewTableDefaults | null;
+  /** The table's name, and its schema (`""` for the connection's default). */
+  name: string;
+  schema: string;
+  columns: NewTableColumn[];
+  /** The grid's selected row, or `null`: the row the row menu acts on. */
+  selectedRow: number | null;
+  /** The cell being edited in place, or `null`: its row, its column, and the edit's text and caret (`Table`'s `editing`). */
+  editing: { row: number; col: number; edit: CellEditState } | null;
+  /** The message Create Table or Copy to SQL last failed with, shown over the grid until the next try. */
+  error: string | null;
+  /** A create is running: a second one is ignored. */
+  creating: boolean;
+}
+
+export type Tab = QueryTab | TableTab | StructureTab | NewTableTab;

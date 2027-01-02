@@ -87,6 +87,8 @@ export const TAB_ICONS = {
   table: { codicon: "table", fallback: "TBL" },
   view: { codicon: "layout", fallback: "VW" },
   "table-properties": { codicon: "gear", fallback: "PROP" },
+  // Beekeeper's is a "+", which isn't a bundled codicon.
+  "table-builder": { codicon: "table", fallback: "NEW" },
   import: { codicon: "arrow-down", fallback: "IMP" },
   export: { codicon: "arrow-up", fallback: "EXP" },
   settings: { codicon: "gear", fallback: "SET" },

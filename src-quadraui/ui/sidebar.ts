@@ -34,7 +34,8 @@ import type { HiddenEntity } from "../services/hidden-store.ts";
 import type { Pin } from "../services/pin-store.ts";
 import { SCHEMA_OBJECT_ICONS } from "./icons.ts";
 
-const { Button, Column, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
+const { Button, Column, Row, TextDisplay, TextField, Tree } = require("@quadraui/node/app");
+const { buttonWidth } = require("./grid.ts");
 const { cell, HEADING_PT } = require("./util.ts");
 const { pinMatches } = require("../services/pin-store.ts");
 const { hiddenMatches } = require("../services/hidden-store.ts");
@@ -88,6 +89,8 @@ interface SidebarOptions {
   hidden: HiddenEntity[];
   /** Opens the Hidden Entities dialog. */
   onViewHidden: () => void;
+  /** Opens a New Table tab. */
+  onNewTable: () => void;
   filterQuery: string;
   onFilterChange: (value: string) => void;
   onToggleExpand: (path: number[]) => Promise<void> | void;
@@ -231,10 +234,10 @@ function isHeaderPath(path: number[]): boolean {
 }
 
 /** A list heading: its title in bold, then its count, as Beekeeper's `list-heading` with its badge. */
-function listHeading(id: string, title: string, count: number, compact: boolean) {
+function listHeading(id: string, title: string, count: number, compact: boolean, size?: number | string) {
   return TextDisplay([{ spans: [{ text: title, bold: true }, { text: `  ${count}` }] }], {
     id,
-    size: compact ? 16 : 26,
+    size: size ?? (compact ? 16 : 26),
     style: compact ? undefined : { font_size: HEADING_PT.section },
   });
 }
@@ -269,7 +272,21 @@ function renderSidebar(options: SidebarOptions) {
     },
   });
   const shown = visibleEntries(options.tables, options.filterQuery, options.hidden).length;
-  const entities = listHeading("sidebar:entities", "ENTITIES", shown, options.compact);
+  // Beekeeper's "+" menu sits in this header; here it is the one entry the menu holds that works, New Table.
+  const entities = Row(
+    [
+      listHeading("sidebar:entities", "ENTITIES", shown, options.compact, "1fr"),
+      // "New" on a terminal, where a lone "+" would read the same as the Structure tab's.
+      Button(options.compact ? "New" : "+", {
+        id: "sidebar:new-table",
+        size: buttonWidth(options.compact ? "New" : "+"),
+        variant: "Ghost",
+        tooltip: "New Table",
+        onClick: () => options.onNewTable(),
+      }),
+    ],
+    { size: options.compact ? 16 : 26 },
+  );
   const children: unknown[] = [filter];
 
   const pinned = pinnedRows(options);

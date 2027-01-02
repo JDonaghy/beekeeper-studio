@@ -149,6 +149,42 @@ export interface AlterTableRequest {
   drops: string[];
 }
 
+/** One column of a table being created. */
+export interface NewTableColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** An SQL expression, or `null` for none. */
+  defaultValue: string | null;
+  primaryKey: boolean;
+  comment: string | null;
+}
+
+/** A table to create, as Beekeeper's table builder collects it. */
+export interface CreateTableRequest {
+  name: string;
+  /** `null` for the connection's default schema, and always for drivers with none. */
+  schema: string | null;
+  columns: NewTableColumn[];
+}
+
+/** What a new table starts from and what the driver lets its columns have. */
+export interface NewTableDefaults {
+  /** Whether the driver can create tables at all. */
+  allowed: boolean;
+  name: string;
+  /** The connection's default schema; `null` where the driver has none. */
+  defaultSchema: string | null;
+  /** Beekeeper's starting columns: an `id` primary key and `created_at`. */
+  columns: NewTableColumn[];
+  /** The driver's own type for a column added without one. */
+  defaultColumnType: string;
+  /** Whether columns can be nullable, take a default, or carry a comment here. */
+  nullable: boolean;
+  defaultValue: boolean;
+  comments: boolean;
+}
+
 /** One column of a new index; `desc` is ignored where the driver has no descending columns. */
 export interface NewIndexColumn {
   name: string;
@@ -324,6 +360,12 @@ export interface DbSession {
   alterTableSql(request: AlterTableRequest): Promise<string>;
   /** Applies `request`'s column changes; rejects with the driver's message, leaving the table as it was, when it can't. */
   alterTable(request: AlterTableRequest): Promise<void>;
+  /** What a new table starts from, and what the driver lets its columns have. */
+  newTableDefaults(): Promise<NewTableDefaults>;
+  /** The SQL `createTable` would run for `request`, as Beekeeper builds it for the driver. */
+  createTableSql(request: CreateTableRequest): Promise<string>;
+  /** Creates the table; rejects with the driver's message, creating nothing, when it can't. */
+  createTable(request: CreateTableRequest): Promise<void>;
   /** The SQL `alterIndex` would run for `request`. */
   alterIndexSql(request: AlterIndexRequest): Promise<string>;
   /** Applies `request`'s index changes; rejects with the driver's message when it can't. */

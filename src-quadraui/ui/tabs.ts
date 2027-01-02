@@ -64,6 +64,7 @@ const {
 const { buttonWidth, filterGap, filterRowHeight, numberedGrid, RESULT_ROW_HEIGHT_PX, resultCellPaddingX } = require("./grid.ts");
 const { TAB_ICONS } = require("./icons.ts");
 const { renderStructureTabContent } = require("./structure.ts");
+const { renderNewTableTabContent } = require("./new-table-view.ts");
 const { structurePendingCount } = require("./structure-edits.ts");
 const { keyPendingCount } = require("./structure-keys.ts");
 
@@ -880,6 +881,18 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onStructureApply: (tabId: string) => Promise<void> | void;
   onStructureReset: (tabId: string) => void;
   onStructureCopySql: (tabId: string) => Promise<void> | void;
+  onNewTableName: (tabId: string, value: string) => void;
+  onNewTableSchema: (tabId: string, value: string) => void;
+  onNewTableSelect: (tabId: string, row: number) => void;
+  onNewTableEditRequest: (tabId: string, row: number, col: number) => void;
+  onNewTableEditStart: (tabId: string, row: number, col: number, edit: CellEditState) => void;
+  onNewTableEditChange: (tabId: string, edit: CellEditState) => void;
+  onNewTableEditCommit: (tabId: string, row: number, col: number, text: string) => void;
+  onNewTableEditCancel: (tabId: string) => void;
+  onNewTableContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => void;
+  onNewTableAdd: (tabId: string) => void;
+  onNewTableCreate: (tabId: string) => Promise<void> | void;
+  onNewTableCopySql: (tabId: string) => Promise<void> | void;
   onClose: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onTabContextMenu: (index: number, position: { x: number; y: number }) => void;
@@ -890,12 +903,15 @@ interface TabsAreaHandlers extends QueryTabHandlers {
 function tabIcon(tab: TabModel) {
   if (tab.kind === "query") return TAB_ICONS.query;
   if (tab.kind === "structure") return TAB_ICONS["table-properties"];
+  if (tab.kind === "new-table") return TAB_ICONS["table-builder"];
   return TAB_ICONS[tab.entityKind];
 }
 
 /** Whether `tab`'s unsaved-changes marker (`TabOptions.isDirty`) paints: a query tab whose editor text no longer matches `savedText`, or a table tab with pending changes, as Beekeeper marks both. */
 function tabIsDirty(tab: TabModel): boolean {
   if (tab.kind === "table") return pendingCount(tab.pending) > 0;
+  // As in Beekeeper, a table being designed is unsaved from the moment it opens.
+  if (tab.kind === "new-table") return true;
   if (tab.kind === "structure") {
     return structurePendingCount(tab.pending) > 0 || keyPendingCount(tab, "indexes") > 0 || keyPendingCount(tab, "relations") > 0;
   }
@@ -954,7 +970,22 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
               onReset: () => handlers.onStructureReset(tab.id),
               onCopySql: () => handlers.onStructureCopySql(tab.id),
             }, colors)
-          : renderQueryTabContent(tab, handlers);
+          : tab.kind === "new-table"
+            ? renderNewTableTabContent(tab, {
+                onName: (value: string) => handlers.onNewTableName(tab.id, value),
+                onSchema: (value: string) => handlers.onNewTableSchema(tab.id, value),
+                onSelect: (row: number) => handlers.onNewTableSelect(tab.id, row),
+                onEditRequest: (row: number, col: number) => handlers.onNewTableEditRequest(tab.id, row, col),
+                onEditStart: (row: number, col: number, edit: CellEditState) => handlers.onNewTableEditStart(tab.id, row, col, edit),
+                onEditChange: (edit: CellEditState) => handlers.onNewTableEditChange(tab.id, edit),
+                onEditCommit: (row: number, col: number, text: string) => handlers.onNewTableEditCommit(tab.id, row, col, text),
+                onEditCancel: () => handlers.onNewTableEditCancel(tab.id),
+                onContextMenu: (row: number, position: { x: number; y: number }) => handlers.onNewTableContextMenu(tab.id, row, position),
+                onAdd: () => handlers.onNewTableAdd(tab.id),
+                onCreate: () => handlers.onNewTableCreate(tab.id),
+                onCopySql: () => handlers.onNewTableCopySql(tab.id),
+              })
+            : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id, closable: true, isDirty: tabIsDirty(tab), icon: tabIcon(tab) });
   });
   return Tabs(tabSpecs, {
