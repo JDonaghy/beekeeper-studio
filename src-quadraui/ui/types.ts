@@ -193,4 +193,11 @@ export interface NewTableTab {
   creating: boolean;
 }
 
-export type Tab = QueryTab | TableTab | StructureTab | NewTableTab;
+/** The Settings tab (`ui/settings.ts`): there is one, and the settings it edits live on the app. */
+export interface SettingsTab {
+  kind: "settings";
+  id: string;
+  title: string;
+}
+
+export type Tab = QueryTab | TableTab | StructureTab | NewTableTab | SettingsTab;

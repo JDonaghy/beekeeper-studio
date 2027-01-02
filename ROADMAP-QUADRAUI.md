@@ -173,8 +173,17 @@ Roughly in the order they'd be worth doing:
    - Create Table from a File (paid) and the MongoDB collection builder.
    The Postgres tests for all of this need a database and weren't run locally (no
    Docker on the development machine); their first run is in CI.
-4. **Settings screen:** themes, fonts, editor options. The activity bar's Settings
-   item has nothing behind it yet.
+4. **Settings screen:** started. The activity bar's Settings item opens a Settings tab
+   with Theme (the family), Appearance (Auto follows the OS, or Light or Dark) and
+   Confirm before closing unsaved tabs. They're saved as Beekeeper's own `themeId`,
+   `appearance` and `dontConfirmWindowClose`, and the theme applies at the next start.
+   Not there yet:
+   - fonts and editor options (the fonts are fixed: Inter and JetBrains Mono when
+     installed);
+   - following the OS while running (`SystemThemeChanged`): Auto reads the OS
+     preference when the choice is made or the app starts.
+   Beekeeper's own Settings screen isn't in the GPL source (the `settings` tab type has
+   no renderer there), so this layout is the fork's own.
 5. **Query results extras:** Edit Data on query results, Visualize, "Download Full
    Resultset" (check free vs paid).
 6. **More drivers and connection options**, tested against Beekeeper's GPL clients

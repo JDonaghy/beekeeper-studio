@@ -43,6 +43,7 @@
 import type { BuilderFilterRow, QueryResultSet, QueryTab, StructurePill, Tab as TabModel, TableTab } from "./types.ts";
 import type { CellValue, ColumnInfo, FilterClause } from "../services/db.ts";
 import type { AppColors } from "./themes.generated.ts";
+import type { SettingsHandlers, SettingsViewState } from "./settings.ts";
 import type { CellEditState } from "@quadraui/node/wire";
 
 const { getCurrentCtx } = require("@quadraui/node");
@@ -65,6 +66,7 @@ const { buttonWidth, filterGap, filterRowHeight, numberedGrid, RESULT_ROW_HEIGHT
 const { TAB_ICONS } = require("./icons.ts");
 const { renderStructureTabContent } = require("./structure.ts");
 const { renderNewTableTabContent } = require("./new-table-view.ts");
+const { renderSettingsTabContent } = require("./settings.ts");
 const { structurePendingCount } = require("./structure-edits.ts");
 const { keyPendingCount } = require("./structure-keys.ts");
 
@@ -881,6 +883,9 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   onStructureApply: (tabId: string) => Promise<void> | void;
   onStructureReset: (tabId: string) => void;
   onStructureCopySql: (tabId: string) => Promise<void> | void;
+  /** What the Settings tab shows, and what its fields do. */
+  settingsState: () => SettingsViewState;
+  settingsHandlers: SettingsHandlers;
   onNewTableName: (tabId: string, value: string) => void;
   onNewTableSchema: (tabId: string, value: string) => void;
   onNewTableSelect: (tabId: string, row: number) => void;
@@ -904,6 +909,7 @@ function tabIcon(tab: TabModel) {
   if (tab.kind === "query") return TAB_ICONS.query;
   if (tab.kind === "structure") return TAB_ICONS["table-properties"];
   if (tab.kind === "new-table") return TAB_ICONS["table-builder"];
+  if (tab.kind === "settings") return TAB_ICONS.settings;
   return TAB_ICONS[tab.entityKind];
 }
 
@@ -985,7 +991,9 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
                 onCreate: () => handlers.onNewTableCreate(tab.id),
                 onCopySql: () => handlers.onNewTableCopySql(tab.id),
               })
-            : renderQueryTabContent(tab, handlers);
+            : tab.kind === "settings"
+              ? renderSettingsTabContent(tab, handlers.settingsState(), handlers.settingsHandlers)
+              : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id, closable: true, isDirty: tabIsDirty(tab), icon: tabIcon(tab) });
   });
   return Tabs(tabSpecs, {
