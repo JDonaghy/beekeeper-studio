@@ -15,6 +15,8 @@ import type {
   ExportProgress,
   ExportRequest,
   AlterIndexRequest,
+  CreateTableRequest,
+  NewTableDefaults,
   AlterRelationRequest,
   AlterSupport,
   AlterTableRequest,
@@ -477,6 +479,50 @@ function exportTable(client: unknown, request: ExportRequest, onProgress?: (prog
 }
 
 /** The client's `DatabaseElement` value for a table or view: the enum's own string values (`'TABLE'`, `'VIEW'`), so no import of it is needed. */
+/** The driver's defaults for a new table: Beekeeper's `BasicTable` template (an `id` and `created_at`), and what the dialect lets a column have. */
+async function newTableDefaults(client: any, dialect: string): Promise<NewTableDefaults> {
+  const { getDialectData } = await import("@shared/lib/dialects/index.ts");
+  const { BasicTable } = await import("@/lib/data/table_templates.ts");
+  const data = getDialectData(dialect as never);
+  const off = data.disabledFeatures ?? {};
+  const template = BasicTable.toSchema(dialect as never);
+  return {
+    allowed: !off.createTable,
+    name: template.name,
+    defaultSchema: (await client.defaultSchema?.()) ?? null,
+    columns: template.columns.map((c: any) => ({
+      name: c.columnName,
+      dataType: c.dataType,
+      nullable: !!c.nullable,
+      defaultValue: c.defaultValue ?? null,
+      primaryKey: !!c.primaryKey,
+      comment: c.comment ?? null,
+    })),
+    defaultColumnType: data.defaultColumnType || "varchar(255)",
+    nullable: !off.nullable,
+    defaultValue: !off.defaultValue,
+    comments: !off.comments,
+  };
+}
+
+/** Beekeeper's own `CREATE TABLE` for `request`: the builder's `Schema` goes through `SqlGenerator`, as its table builder's does through the `generator/build` handler. */
+async function createTableSql(dialect: string, dbName: string, request: CreateTableRequest): Promise<string> {
+  const { SqlGenerator } = await import("@shared/lib/sql/SqlGenerator.ts");
+  const generator = new SqlGenerator(dialect as never, { dbConfig: {}, dbName });
+  return generator.buildSql({
+    name: request.name,
+    schema: request.schema ?? undefined,
+    columns: request.columns.map((c) => ({
+      columnName: c.name,
+      dataType: c.dataType,
+      nullable: c.nullable,
+      defaultValue: c.defaultValue ?? undefined,
+      primaryKey: c.primaryKey,
+      comment: c.comment ?? undefined,
+    })),
+  } as never);
+}
+
 function elementType(kind: TableInfo["kind"]): any {
   return kind === "view" ? "VIEW" : "TABLE";
 }
@@ -486,6 +532,7 @@ function createLocalDbService(): DbService {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
       const client = spec.client === "sqlite" ? await makeSqliteClient(spec.path) : await makePostgresClient(spec);
       await client.connect();
+      const dbName = spec.client === "sqlite" ? "main" : spec.database;
       return {
         async query(sql: string) {
           const results: DriverResult[] = await client.executeQuery(sql);
@@ -498,6 +545,11 @@ function createLocalDbService(): DbService {
         alterTableSql: (request: AlterTableRequest) => client.alterTableSql(toAlterSpec(request)),
         alterTable: async (request: AlterTableRequest) => {
           await client.alterTable(toAlterSpec(request));
+        },
+        newTableDefaults: () => newTableDefaults(client, spec.client),
+        createTableSql: (request: CreateTableRequest) => createTableSql(spec.client, dbName, request),
+        createTable: async (request: CreateTableRequest) => {
+          await client.executeQuery(await createTableSql(spec.client, dbName, request));
         },
         alterIndexSql: async (request: AlterIndexRequest) => (await client.alterIndexSql(toIndexSpec(request, (await alterSupport(spec.client)).indexDesc))) ?? "",
         alterIndex: async (request: AlterIndexRequest) => {
