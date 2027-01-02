@@ -119,6 +119,23 @@ const {
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
 const { cell } = require("./ui/util.ts");
+const {
+  addKey,
+  buildIndexRequest,
+  buildRelationRequest,
+  emptyPendingIndexes,
+  emptyPendingRelations,
+  isKeyPill,
+  isUniqueCell,
+  keyCanDrop,
+  keyCellEditable,
+  keyCellEditText,
+  keyPendingCount,
+  keyRows,
+  setKeyCell,
+  toggleKeyDrop,
+  toggleKeyUnique,
+} = require("./ui/structure-keys.ts");
 const { createStructureTab } = require("./ui/structure.ts");
 const {
   addStructureColumn,
@@ -912,7 +929,12 @@ class BeekeeperQuadraui {
 
   private _onStructurePill(tabId: string, pill: StructurePill): void {
     const tab = this._structureTabById(tabId);
-    if (tab) tab.activePill = pill;
+    if (!tab) return;
+    tab.activePill = pill;
+    // Each pill's grid has its own rows: what was selected or being edited doesn't carry over.
+    tab.selectedRow = null;
+    tab.editing = null;
+    tab.applyError = null;
   }
 
   private _onStructureRefresh(tabId: string): Promise<void> | void {
@@ -930,13 +952,23 @@ class BeekeeperQuadraui {
 
   /** The Nullable cell has no text to edit: F2 and a double-click on it flip it. Any other editable cell starts its inline edit. */
   private _beginStructureEdit(tab: StructureTab, row: number, col: number, edit: CellEditState | null): void {
-    if (!structureCellEditable(tab, row, col)) return;
-    tab.selectedRow = row;
-    if (col === 2) {
-      toggleStructureNullable(tab, row);
-      return;
+    const pill = tab.activePill;
+    if (isKeyPill(pill)) {
+      if (!keyCellEditable(tab, pill, row, col)) return;
+      tab.selectedRow = row;
+      if (isUniqueCell(pill, col)) {
+        toggleKeyUnique(tab, row);
+        return;
+      }
+    } else {
+      if (pill !== "columns" || !structureCellEditable(tab, row, col)) return;
+      tab.selectedRow = row;
+      if (col === 2) {
+        toggleStructureNullable(tab, row);
+        return;
+      }
     }
-    const text = structureCellEditText(tab, row, col);
+    const text = isKeyPill(pill) ? keyCellEditText(tab, pill, row, col) : structureCellEditText(tab, row, col);
     // The grid seeds a double-click with the text it paints ("(NULL)" for no default), so the edit starts from the value instead.
     const cursor = edit && text === edit.text ? edit.cursor : Buffer.byteLength(text);
     tab.editing = { row, col, edit: { text, cursor } };
@@ -964,8 +996,9 @@ class BeekeeperQuadraui {
     const editing = tab.editing;
     tab.editing = null;
     // The edited cell is the one the edit began on, whatever the grid's cursor says now.
-    if (editing) setStructureCell(tab, editing.row, editing.col, text);
-    else setStructureCell(tab, row, col, text);
+    const at = editing ?? { row, col };
+    if (isKeyPill(tab.activePill)) setKeyCell(tab, tab.activePill, at.row, at.col, text);
+    else if (tab.activePill === "columns") setStructureCell(tab, at.row, at.col, text);
   }
 
   private _onStructureEditCancel(tabId: string): void {
@@ -973,15 +1006,30 @@ class BeekeeperQuadraui {
     if (tab) tab.editing = null;
   }
 
-  /** The Columns grid's row menu: Beekeeper's trash button, as a menu item. */
+  /** The grid's row menu: Beekeeper's trash button, as a menu item, worded for the pill showing. */
   private _onStructureContextMenu(tabId: string, row: number, position: { x: number; y: number }): void {
     const tab = this._structureTabById(tabId);
-    if (!tab || tab.activePill !== "columns") return;
+    if (!tab || tab.activePill === "triggers") return;
     tab.selectedRow = row;
     this._contextMenuTarget = { kind: "structure-row", tabId, row };
-    const at = structureRows(tab)[row];
-    const label = at?.kind === "add" ? "Delete column" : at?.dropped ? "Restore column" : "Remove column";
-    this.app.actions.showOverlay("context_menu", { items: [{ id: "structure-ctx:drop", label: cell(label), disabled: !structureCanDrop(tab, row) }] }, position);
+    const pill = tab.activePill;
+    const noun = pill === "columns" ? "column" : pill === "indexes" ? "index" : "relation";
+    let fresh = false;
+    let dropped = false;
+    let canDrop = false;
+    if (pill === "columns") {
+      const at = structureRows(tab)[row];
+      fresh = at?.kind === "add";
+      dropped = !!at?.dropped;
+      canDrop = structureCanDrop(tab, row);
+    } else {
+      const at = keyRows(tab, pill)[row];
+      fresh = at?.kind === "add";
+      dropped = !!at?.dropped;
+      canDrop = keyCanDrop(tab, pill, row);
+    }
+    const label = fresh ? `Delete ${noun}` : dropped ? `Restore ${noun}` : `Remove ${noun}`;
+    this.app.actions.showOverlay("context_menu", { items: [{ id: "structure-ctx:drop", label: cell(label), disabled: !canDrop }] }, position);
   }
 
   private _onStructureContextPick(id: string): void {
@@ -990,15 +1038,16 @@ class BeekeeperQuadraui {
     if (!target || target.kind !== "structure-row" || id !== "structure-ctx:drop") return;
     const tab = this._structureTabById(target.tabId);
     if (!tab) return;
-    toggleStructureDrop(tab, target.row);
+    if (isKeyPill(tab.activePill)) toggleKeyDrop(tab, tab.activePill, target.row);
+    else if (tab.activePill === "columns") toggleStructureDrop(tab, target.row);
     tab.selectedRow = null;
   }
 
-  /** "+": a new column at the end of the grid, selected. */
+  /** "+": a new column, index or relation at the end of the grid showing, selected. */
   private _onStructureAdd(tabId: string): void {
     const tab = this._structureTabById(tabId);
-    if (!tab || tab.activePill !== "columns") return;
-    const row = addStructureColumn(tab);
+    if (!tab) return;
+    const row = tab.activePill === "columns" ? addStructureColumn(tab) : addKey(tab, tab.activePill);
     if (row === null) return;
     tab.selectedRow = row;
   }
@@ -1008,28 +1057,50 @@ class BeekeeperQuadraui {
     if (tab) this._resetStructureChanges(tab);
   }
 
+  /** Drops the pending changes of the pill showing. */
   private _resetStructureChanges(tab: StructureTab): void {
-    tab.pending = emptyPendingStructure();
+    if (tab.activePill === "columns") tab.pending = emptyPendingStructure();
+    else if (tab.activePill === "indexes") tab.pendingIndexes = emptyPendingIndexes();
+    else if (tab.activePill === "relations") tab.pendingRelations = emptyPendingRelations();
     tab.editing = null;
     tab.selectedRow = null;
     tab.applyError = null;
   }
 
+  /** What Apply (N) counts on the pill showing. */
+  private _structurePendingCount(tab: StructureTab): number {
+    return tab.activePill === "columns" ? structurePendingCount(tab.pending) : keyPendingCount(tab, tab.activePill);
+  }
+
   /**
-   * Apply and Ctrl+S: sends every pending column change at once, then reloads
-   * the structure and the sidebar's columns for the table. On an error nothing
-   * was applied, the changes stay pending and the message shows under the grid.
+   * Apply and Ctrl+S: sends every change pending on the pill showing at once
+   * (columns, indexes or foreign keys), then reloads the structure and the
+   * sidebar's columns for the table. On an error nothing was applied, the
+   * changes stay pending and the message shows under the grid.
    */
   private _onStructureApply(tabId: string): Promise<void> | void {
     const tab = this._structureTabById(tabId);
     const session = this.session;
-    if (!tab || !session || structurePendingCount(tab.pending) === 0) return;
+    if (!tab || !session || this._structurePendingCount(tab) === 0) return;
     tab.applyError = null;
-    return session
-      .alterTable(buildAlterRequest(tab))
+    const pill = tab.activePill;
+    let run: Promise<void>;
+    try {
+      run =
+        pill === "indexes"
+          ? session.alterIndex(buildIndexRequest(tab))
+          : pill === "relations"
+            ? session.alterRelation(buildRelationRequest(tab))
+            : session.alterTable(buildAlterRequest(tab));
+    } catch (err) {
+      tab.applyError = (err as Error).message;
+      return;
+    }
+    const done = { columns: `${tab.tableName} Updated`, indexes: "Indexes Updated", relations: "Relations Updated", triggers: "" }[pill];
+    return run
       .then(() => {
         this._resetStructureChanges(tab);
-        this._pushToast(`${tab.tableName} Updated`, "Success");
+        this._pushToast(done, "Success");
         const index = this._tableIndex(tab.tableName, tab.schema);
         if (index !== -1) this.columnsByTable.delete(index);
         tab.structure = null;
@@ -1040,17 +1111,29 @@ class BeekeeperQuadraui {
       });
   }
 
-  /** Copy SQL: the `ALTER` statements for the pending changes, formatted, in a new query tab. */
+  /** Copy SQL: the statements for the changes pending on the pill showing, formatted, in a new query tab. */
   private _onStructureCopySql(tabId: string): Promise<void> | void {
     const tab = this._structureTabById(tabId);
     const session = this.session;
-    if (!tab || !session || structurePendingCount(tab.pending) === 0) return;
+    if (!tab || !session || this._structurePendingCount(tab) === 0) return;
     tab.applyError = null;
-    return session
-      .alterTableSql(buildAlterRequest(tab))
-      .then((sql: string) => {
+    const pill = tab.activePill;
+    let sql: Promise<string>;
+    try {
+      sql =
+        pill === "indexes"
+          ? session.alterIndexSql(buildIndexRequest(tab))
+          : pill === "relations"
+            ? session.alterRelationSql(buildRelationRequest(tab))
+            : session.alterTableSql(buildAlterRequest(tab));
+    } catch (err) {
+      tab.applyError = (err as Error).message;
+      return;
+    }
+    return sql
+      .then((text: string) => {
         this._newTab();
-        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(sql));
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(text));
       })
       .catch((err: Error) => {
         tab.applyError = err.message;

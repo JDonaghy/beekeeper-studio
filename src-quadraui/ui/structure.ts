@@ -3,15 +3,17 @@
 // and a footer with a Data button, the row count and size, and Refresh.
 //
 // Beekeeper's Columns, Indexes and Relations grids are also editors that
-// alter the table. Only the Columns grid is one here (`ui/structure-edits.ts`):
-// its cells are edited in place, "+" adds a column, the row menu removes one,
-// and the footer's Reset, Apply and Copy SQL finish or drop the changes.
+// alter the table, and so are these three (the Triggers grid only shows).
+// Columns are edited in place (`ui/structure-edits.ts`); indexes and
+// foreign keys are added and dropped (`ui/structure-keys.ts`). "+" adds a
+// row, the row menu removes one, and the footer's Reset, Apply and Copy SQL
+// act on the pill showing.
 //
 // A view has only the Columns pill, so the pill row is left out, as
 // Beekeeper does when there is a single pill.
 
 import type { CellEditState } from "@quadraui/node/wire";
-import type { StructureIndex, StructureRelation, StructureTrigger, TableStructure } from "../services/db.ts";
+import type { StructureTrigger, TableStructure } from "../services/db.ts";
 import type { AppColors } from "./themes.generated.ts";
 import type { StructureRow } from "./structure-edits.ts";
 import type { StructurePill, StructureTab } from "./types.ts";
@@ -20,6 +22,7 @@ const { getCurrentCtx } = require("@quadraui/node");
 const { Button, Column, Row, Table, Text, TextDisplay, ToolbarStrip } = require("@quadraui/node/app");
 const { cell, hexColor } = require("./util.ts");
 const { emptyPendingStructure, structureCanAdd, structurePendingCount, structureRows } = require("./structure-edits.ts");
+const { emptyPendingIndexes, emptyPendingRelations, isKeyPill, keyCanAdd, keyPendingCount, keyRows, relationFields } = require("./structure-keys.ts");
 const { buttonWidth, contentWidths, filterGap, filterRowHeight, RESULT_ROW_HEIGHT_PX, resultCellPaddingX } = require("./grid.ts");
 
 /** The pills, in Beekeeper's order, with its labels. */
@@ -56,28 +59,23 @@ function columnsGrid(rows: StructureRow[]): Grid {
   };
 }
 
-function indexesGrid(indexes: StructureIndex[]): Grid {
-  return {
-    titles: ["Name", "Unique", "Primary", "Columns"],
-    rows: indexes.map((i) => [i.name, check(i.unique), check(i.primary), i.columns]),
-  };
+function indexesGrid(tab: StructureTab): Grid {
+  return { titles: ["Name", "Unique", "Primary", "Columns"], rows: keyRows(tab, "indexes").map((r) => r.cells) };
 }
 
-/** The FK Schema column only when some relation has one: SQLite has no schemas. */
-function relationsGrid(relations: StructureRelation[]): Grid {
-  const withSchema = relations.some((r) => r.fkSchema !== null);
-  return {
-    titles: ["Name", "Column", ...(withSchema ? ["FK Schema"] : []), "FK Table", "FK Column", "On Update", "On Delete"],
-    rows: relations.map((r) => [
-      r.name,
-      r.column,
-      ...(withSchema ? [text(r.fkSchema)] : []),
-      r.fkTable,
-      r.fkColumn,
-      text(r.onUpdate),
-      text(r.onDelete),
-    ]),
-  };
+const RELATION_TITLES: Record<string, string> = {
+  name: "Name",
+  column: "Column",
+  fkSchema: "FK Schema",
+  fkTable: "FK Table",
+  fkColumn: "FK Column",
+  onUpdate: "On Update",
+  onDelete: "On Delete",
+};
+
+/** The FK Schema column only where the driver names schemas or some relation has one: SQLite has none. */
+function relationsGrid(tab: StructureTab): Grid {
+  return { titles: relationFields(tab).map((f) => RELATION_TITLES[f]), rows: keyRows(tab, "relations").map((r) => r.cells) };
 }
 
 /** SQLite reports a trigger as its `CREATE TRIGGER` statement; other drivers report its parts. Beekeeper shows whichever it has. */
@@ -97,8 +95,8 @@ function oneLine(sql: string): string {
 }
 
 function pillGrid(tab: StructureTab, structure: TableStructure, pill: StructurePill): Grid {
-  if (pill === "indexes") return indexesGrid(structure.indexes);
-  if (pill === "relations") return relationsGrid(structure.relations);
+  if (pill === "indexes") return indexesGrid(tab);
+  if (pill === "relations") return relationsGrid(tab);
   if (pill === "triggers") return triggersGrid(structure.triggers);
   return columnsGrid(structureRows(tab));
 }
@@ -170,6 +168,16 @@ function renderPills(tab: StructureTab, handlers: StructureTabHandlers) {
   );
 }
 
+/** What Apply (N) counts: the changes pending on the pill showing. */
+function pillPendingCount(tab: StructureTab): number {
+  return tab.activePill === "columns" ? structurePendingCount(tab.pending) : keyPendingCount(tab, tab.activePill);
+}
+
+/** Whether "+" can add to the pill showing. */
+function pillCanAdd(tab: StructureTab): boolean {
+  return tab.activePill === "columns" ? structureCanAdd(tab) : keyCanAdd(tab, tab.activePill);
+}
+
 /** Beekeeper's structure grids have taller rows than its data grids. */
 const STRUCTURE_ROW_HEIGHT_PX = 41;
 
@@ -194,6 +202,7 @@ type GridCells = { cells: { spans: { bg: unknown }[] }[]; decoration?: string };
  * (which `Table` does paint, unlike a cell background on some backends).
  */
 function columnRows(tab: StructureTab, grid: Grid, colors: AppColors): GridCells[] {
+  if (tab.activePill !== "columns" && isKeyPill(tab.activePill)) return keyPendingRows(tab, tab.activePill, grid, colors);
   const rows = structureRows(tab);
   return grid.rows.map((cells, i) => {
     const out: GridCells = { cells: cells.map(cell) };
@@ -214,11 +223,25 @@ function columnRows(tab: StructureTab, grid: Grid, colors: AppColors): GridCells
   });
 }
 
+/** An index or relation grid's rows: a new one on the added-row background, one marked for removal on the deleted-row one and dimmed. */
+function keyPendingRows(tab: StructureTab, pill: "indexes" | "relations", grid: Grid, colors: AppColors): GridCells[] {
+  const rows = keyRows(tab, pill);
+  return grid.rows.map((cells, i) => {
+    const out: GridCells = { cells: cells.map(cell) };
+    const at = rows[i];
+    const bg = at?.kind === "add" ? colors.table_row_added_bg : at?.dropped ? colors.table_row_deleted_bg : null;
+    if (bg) for (const c of out.cells) for (const span of c.spans) span.bg = hexColor(bg);
+    if (at?.dropped) out.decoration = "Muted";
+    return out;
+  });
+}
+
 function renderGrid(tab: StructureTab, structure: TableStructure, handlers: StructureTabHandlers, colors: AppColors) {
   const grid = pillGrid(tab, structure, tab.activePill);
   const widths = structureWidths(grid);
   const compact = getCurrentCtx()?.cellGrid() ?? true;
-  const columns = tab.activePill === "columns";
+  // The grids that edit are the columns', indexes' and relations'; the triggers' is read-only.
+  const columns = tab.activePill !== "triggers";
   const table = Table(
     grid.titles.map((title, i) => ({ title, width: widths[i] })),
     columns ? columnRows(tab, grid, colors) : grid.rows.map((row) => ({ cells: row.map(cell) })),
@@ -257,7 +280,7 @@ function renderFooter(tab: StructureTab, handlers: StructureTabHandlers) {
   if (structure?.rowCount != null) facts.push(`${structure.rowCount} rows`);
   if (structure?.sizeBytes != null) facts.push(humanSize(structure.sizeBytes));
   const dataLabel = "Data \u2197";
-  const count = structurePendingCount(tab.pending);
+  const count = pillPendingCount(tab);
   const apply = `Apply (${count})`;
   return Row(
     [
@@ -279,7 +302,7 @@ function renderFooter(tab: StructureTab, handlers: StructureTabHandlers) {
               id: `${tab.id}:footer:add-column`,
               size: buttonWidth("+"),
               variant: "Ghost",
-              disabled: !structureCanAdd(tab) || tab.activePill !== "columns",
+              disabled: !pillCanAdd(tab),
               tooltip: "Add column",
               onClick: () => handlers.onAdd(),
             }),
@@ -320,10 +343,12 @@ function createStructureTab(id: string, tableName: string, schema: string | null
     error: null,
     activePill: "columns",
     pending: emptyPendingStructure(),
+    pendingIndexes: emptyPendingIndexes(),
+    pendingRelations: emptyPendingRelations(),
     selectedRow: null,
     editing: null,
     applyError: null,
   };
 }
 
-module.exports = { createStructureTab, renderStructureTabContent, STRUCTURE_PILLS };
+module.exports = { createStructureTab, pillCanAdd, pillPendingCount, renderStructureTabContent, STRUCTURE_PILLS };

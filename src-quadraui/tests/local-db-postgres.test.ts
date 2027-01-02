@@ -389,3 +389,46 @@ pgTest(
     assert.equal(byName.qty.dataType.toLowerCase(), "bigint");
   },
 );
+
+pgTest(
+  "alterIndex and alterRelation add and drop indexes and foreign keys, and describeTable says Postgres can do both",
+  "bq_pg_keys",
+  `
+    create table bq_pg_keys.owners (id integer primary key);
+    create table bq_pg_keys.things (id integer primary key, owner_id integer, label text);
+    create index things_label_idx on bq_pg_keys.things (label);
+  `,
+  async (session) => {
+    const { alter } = await session.describeTable("things", "bq_pg_keys", "table");
+    assert.equal(alter?.addIndex, true);
+    assert.equal(alter?.dropIndex, true);
+    assert.equal(alter?.addRelation, true);
+    assert.equal(alter?.dropRelation, true);
+    assert.equal(alter?.relationSchemas, true);
+    assert.ok(alter?.constraintActions.includes("CASCADE"));
+
+    const indexRequest = {
+      table: "things",
+      schema: "bq_pg_keys",
+      adds: [{ name: "things_owner_label", unique: false, columns: [{ name: "owner_id", desc: false }, { name: "label", desc: true }] }],
+      drops: ["things_label_idx"],
+    };
+    await session.alterIndex(indexRequest);
+    const indexes = (await session.describeTable("things", "bq_pg_keys", "table")).indexes.map((i) => i.name);
+    assert.ok(indexes.includes("things_owner_label"));
+    assert.ok(!indexes.includes("things_label_idx"));
+
+    const relationRequest = {
+      table: "things",
+      schema: "bq_pg_keys",
+      adds: [{ name: "things_owner_fk", column: "owner_id", fkSchema: "bq_pg_keys", fkTable: "owners", fkColumn: "id", onUpdate: "NO ACTION", onDelete: "CASCADE" }],
+      drops: [],
+    };
+    await session.alterRelation(relationRequest);
+    const relations = (await session.describeTable("things", "bq_pg_keys", "table")).relations;
+    assert.deepEqual(relations.map((r) => [r.name, r.column, r.fkTable, r.fkColumn, r.onDelete]), [["things_owner_fk", "owner_id", "owners", "id", "CASCADE"]]);
+
+    await session.alterRelation({ table: "things", schema: "bq_pg_keys", adds: [], drops: ["things_owner_fk"] });
+    assert.deepEqual((await session.describeTable("things", "bq_pg_keys", "table")).relations, []);
+  },
+);

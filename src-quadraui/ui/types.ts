@@ -4,6 +4,7 @@
 
 import type { PendingChanges } from "./table-edits.ts";
 import type { PendingStructure } from "./structure-edits.ts";
+import type { PendingIndexes, PendingRelations } from "./structure-keys.ts";
 import type { Document } from "@quadraui/node/app";
 import type { CellEditState } from "@quadraui/node/wire";
 import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
@@ -160,9 +161,12 @@ export interface StructureTab {
   activePill: StructurePill;
   /** Column changes not yet applied (`ui/structure-edits.ts`). */
   pending: PendingStructure;
-  /** The Columns grid's selected row, or `null`: the row the trash button acts on. */
+  /** Index and foreign key changes not yet applied (`ui/structure-keys.ts`); each pill keeps its own. */
+  pendingIndexes: PendingIndexes;
+  pendingRelations: PendingRelations;
+  /** The active grid's selected row, or `null`: the row the row menu acts on. */
   selectedRow: number | null;
-  /** The cell being edited in place, or `null`: its row, its column, and the edit's text and caret (`Table`'s `editing`). */
+  /** The cell being edited in place in the active grid, or `null`: its row, its column, and the edit's text and caret (`Table`'s `editing`). */
   editing: { row: number; col: number; edit: CellEditState } | null;
   /** The message Apply or Copy to SQL last failed with, shown over the grid until the next try. */
   applyError: string | null;
