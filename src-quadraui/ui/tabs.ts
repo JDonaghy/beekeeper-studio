@@ -97,9 +97,9 @@ function selectWidthPx(choices: string[]): number {
 /**
  * The row filter builder's own comparison operators -- `TableFilterSymbols`
  * (`apps/studio/src/lib/db/types.ts`), trimmed to the `'standard'`-type
- * subset every driver this fork supports (SQLite, Postgres) accepts the
+ * subset every driver this fork supports (SQLite, Postgres, MySQL) accepts the
  * same way: `'ilike'`/`'not ilike'` are Postgres-only (SQLite has no
- * `ILIKE` operator) and left out rather than offered and failing against
+ * `ILIKE` operator; MySQL has none either) and left out rather than offered and failing against
  * SQLite.
  */
 const FILTER_OPERATORS: { value: string; label: string; nullOnly?: boolean; listInput?: boolean }[] = [

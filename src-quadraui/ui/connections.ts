@@ -11,8 +11,11 @@ const { Button, Checkbox, Column, Form, List, NumberField, PasswordField, Row, S
 const { cell, HEADING_PT } = require("./util.ts");
 
 /** Drivers the form actually switches between -- the same set `db.ts`'s `ConnectionSpec` supports. `ALL_DRIVER_TILES` below lists every driver the dropdown shows; picking one missing from here is refused. */
-export const DRIVERS = ["sqlite", "postgresql"] as const;
+export const DRIVERS = ["sqlite", "postgresql", "mysql"] as const;
 export type Driver = (typeof DRIVERS)[number];
+
+/** The port a driver listens on unless told otherwise; SQLite has none. */
+export const DEFAULT_PORTS: Record<Driver, number | null> = { sqlite: null, postgresql: 5432, mysql: 3306 };
 
 /**
  * Every driver the Connection Type dropdown lists, in
@@ -371,4 +374,4 @@ function renderConnectionsScreen(options: ConnectionsScreenOptions) {
   return Column([Row([renderSidebar(options, m), right]), Text(options.status, { id: "conn:status", padding: options.compact ? undefined : { x: 8 } })]);
 }
 
-module.exports = { renderConnectionsScreen, blankForm, DRIVERS, ALL_DRIVER_TILES, isSupportedDriver };
+module.exports = { renderConnectionsScreen, blankForm, DEFAULT_PORTS, DRIVERS, ALL_DRIVER_TILES, isSupportedDriver };

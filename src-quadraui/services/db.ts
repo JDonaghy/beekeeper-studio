@@ -14,7 +14,7 @@
 export type ConnectionSpec =
   | { client: "sqlite"; path: string }
   | {
-      client: "postgresql";
+      client: "postgresql" | "mysql";
       host: string;
       port: number;
       user: string;
@@ -22,6 +22,9 @@ export type ConnectionSpec =
       database: string;
       ssl?: boolean;
     };
+
+/** The specs that connect to a server, as opposed to opening a file. */
+export type ServerConnectionSpec = Exclude<ConnectionSpec, { client: "sqlite" }>;
 
 /** A single value in a result row, already in wire-safe form. */
 export type CellValue = string | number | boolean | null;
@@ -360,6 +363,8 @@ export interface DbSession {
   alterTableSql(request: AlterTableRequest): Promise<string>;
   /** Applies `request`'s column changes; rejects with the driver's message, leaving the table as it was, when it can't. */
   alterTable(request: AlterTableRequest): Promise<void>;
+  /** The query "SQL: Select Top" opens: `table`'s first 100 rows, selecting `columns` (all of them when empty), written the way the driver quotes its names. */
+  selectTopSql(table: string, schema: string | null, columns: string[]): Promise<string>;
   /** What a new table starts from, and what the driver lets its columns have. */
   newTableDefaults(): Promise<NewTableDefaults>;
   /** The SQL `createTable` would run for `request`, as Beekeeper builds it for the driver. */

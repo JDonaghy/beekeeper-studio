@@ -191,7 +191,8 @@ Roughly in the order they'd be worth doing:
    - "Download Full Resultset" is paid (the menu item carries the stars icon);
    - Visualize lists the items plugins add, so it waits on a plugin system.
 6. **More drivers and connection options**, tested against Beekeeper's GPL clients
-   (SQLite and PostgreSQL work today).
+   (SQLite, PostgreSQL and MySQL work today; MariaDB, SQL Server and the rest are
+   separate drivers still to do).
 7. **Visual details** seen in the side-by-sides:
    - Electron frames the inline cell editor in a yellow box around the text;
    - Electron dims the window behind a dialog and uses a red destructive button.

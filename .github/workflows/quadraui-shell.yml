@@ -3,9 +3,9 @@ name: Quadraui Shell
 # Headless tests for the quadraui UI shell in src-quadraui/.
 # The shell imports the real database clients from apps/studio, so the
 # monorepo's dependencies are installed the same way studio-test.yml does.
-# The Postgres driver tests run against the `postgres` service container
-# below; without `PGHOST` a local run instead starts one with Docker, if
-# available, and skips with a message otherwise.
+# The Postgres and MySQL driver tests run against the `postgres` and `mysql`
+# service containers below; without `PGHOST` or `MYHOST` a local run instead
+# starts one with Docker, if available, and skips with a message otherwise.
 
 permissions:
   contents: read
@@ -38,6 +38,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: mysql
+          MYSQL_DATABASE: bq
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pmysql"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v5
 
@@ -81,3 +93,8 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: postgres
+          MYHOST: 127.0.0.1
+          MYPORT: 3306
+          MYUSER: root
+          MYPASSWORD: mysql
+          MYDATABASE: bq

@@ -8,6 +8,7 @@ import type {
   CellValue,
   ColumnInfo,
   ConnectionSpec,
+  ServerConnectionSpec,
   DbService,
   DbSession,
   ExportJob,
@@ -78,7 +79,7 @@ async function makeSqliteClient(dbPath: string) {
  * `.socketPathEnabled` (left `false`, no `.sshTunnel`/`.iamAuthOptions`/
  * `.azureAuthOptions`, so the connector takes its plain TCP path), and
  * `database.database`/`.connecting`/`.connected`. */
-async function makePostgresClient(spec: Extract<ConnectionSpec, { client: "postgresql" }>) {
+async function makePostgresClient(spec: ServerConnectionSpec) {
   const { PostgresClient } = await import("@/lib/db/clients/postgresql.ts");
   const server = {
     config: {
@@ -95,6 +96,31 @@ async function makePostgresClient(spec: Extract<ConnectionSpec, { client: "postg
   };
   const database = { database: spec.database, connecting: false, connected: false };
   return new PostgresClient(server, database);
+}
+
+/**
+ * `MysqlClient` reads the same `server.config` fields `PostgresClient` does
+ * (`client`, `host`, `port`, `user`, `password`, `ssl`, `readOnlyMode`,
+ * `socketPathEnabled`), with no SSH tunnel or cloud auth, so its connector
+ * takes its plain TCP path.
+ */
+async function makeMysqlClient(spec: ServerConnectionSpec) {
+  const { MysqlClient } = await import("@/lib/db/clients/mysql.ts");
+  const server = {
+    config: {
+      client: "mysql",
+      host: spec.host,
+      port: spec.port,
+      user: spec.user,
+      password: spec.password,
+      ssl: spec.ssl ?? false,
+      readOnlyMode: false,
+      socketPathEnabled: false,
+    },
+    db: {},
+  };
+  const database = { database: spec.database, connecting: false, connected: false };
+  return new MysqlClient(server, database);
 }
 
 /** Converts a driver value to the wire-safe form the interface promises.
@@ -530,7 +556,8 @@ function elementType(kind: TableInfo["kind"]): any {
 function createLocalDbService(): DbService {
   return {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
-      const client = spec.client === "sqlite" ? await makeSqliteClient(spec.path) : await makePostgresClient(spec);
+      const client =
+        spec.client === "sqlite" ? await makeSqliteClient(spec.path) : spec.client === "mysql" ? await makeMysqlClient(spec) : await makePostgresClient(spec);
       await client.connect();
       const dbName = spec.client === "sqlite" ? "main" : spec.database;
       return {
@@ -546,6 +573,8 @@ function createLocalDbService(): DbService {
         alterTable: async (request: AlterTableRequest) => {
           await client.alterTable(toAlterSpec(request));
         },
+        selectTopSql: async (table: string, schema: string | null, columns: string[]) =>
+          client.selectTopSql(table, 0, 100, [], [], schema ?? undefined, columns.length > 0 ? columns : ["*"]),
         newTableDefaults: () => newTableDefaults(client, spec.client),
         createTableSql: (request: CreateTableRequest) => createTableSql(spec.client, dbName, request),
         createTable: async (request: CreateTableRequest) => {
