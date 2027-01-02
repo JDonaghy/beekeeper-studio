@@ -31,7 +31,7 @@
 // - closing the window or File > Quit with unsaved tabs asks "Close this
 //   window?" first (`_onWindowClose`), unless the user turned that off;
 // - a right-click opens a `"context_menu"` overlay on a sidebar table row
-//   (Open/Copy Name/Pin/Rename/Drop/Refresh, `_onSidebarContextMenu`), on a saved query
+//   (Open/Copy Name/Pin/Hide/Rename/Drop/Refresh, `_onSidebarContextMenu`), on a saved query
 //   (Open/Rename/Delete) or a history row (Remove), on a results
 //   row, query tab or table tab alike (Copy Value/Copy Row, and on a
 //   table tab also Set as NULL and Add/Clone/Delete row,
@@ -64,6 +64,7 @@ import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
 import type { Pin, PinScope, PinStore } from "./services/pin-store.ts";
+import type { HiddenEntity, HiddenStore } from "./services/hidden-store.ts";
 import type { SettingsStore } from "./services/settings-store.ts";
 import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
@@ -79,11 +80,13 @@ if (process.argv.includes("--tui")) {
   redirectConsoleToFile(tuiLogPath());
 }
 
-const { Checkbox, Column, Component, keyInfo, keyName, Row, ShellApp, Text, TextField } = require("@quadraui/node/app");
+const { Button, Checkbox, Column, Component, keyInfo, keyName, Row, ShellApp, Text, TextField } = require("@quadraui/node/app");
 const { getCurrentCtx } = require("@quadraui/node");
 const { renderSidebar, sidebarTableMenuItems } = require("./ui/sidebar.ts");
 const { pinMatches } = require("./services/pin-store.ts");
 const { createMemoryPinStore } = require("./services/memory-pin-store.ts");
+const { hiddenMatches } = require("./services/hidden-store.ts");
+const { createMemoryHiddenStore } = require("./services/memory-hidden-store.ts");
 const { createMemorySettingsStore } = require("./services/memory-settings-store.ts");
 const { DONT_CONFIRM_WINDOW_CLOSE } = require("./services/settings-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
@@ -115,7 +118,38 @@ const {
   setCellNull,
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
+const { cell } = require("./ui/util.ts");
+const {
+  addKey,
+  buildIndexRequest,
+  buildRelationRequest,
+  emptyPendingIndexes,
+  emptyPendingRelations,
+  isKeyPill,
+  isUniqueCell,
+  keyCanDrop,
+  keyCellEditable,
+  keyCellEditText,
+  keyPendingCount,
+  keyRows,
+  setKeyCell,
+  toggleKeyDrop,
+  toggleKeyUnique,
+} = require("./ui/structure-keys.ts");
 const { createStructureTab } = require("./ui/structure.ts");
+const {
+  addStructureColumn,
+  buildAlterRequest,
+  setStructureCell,
+  structureCanDrop,
+  structureCellEditable,
+  structureCellEditText,
+  structurePendingCount,
+  structureRows,
+  toggleStructureDrop,
+  toggleStructureNullable,
+  emptyPendingStructure,
+} = require("./ui/structure-edits.ts");
 const { exportDialogSize, exportDialogTitle, exportRequest, newExportForm, renderExportDialog } = require("./ui/export-dialog.ts");
 const { DOWNLOAD_FORMATS, clipboardContents, downloadContents, downloadFileName, downloadMenuItems, downloadTitle, parseDownloadItem } = require("./ui/result-download.ts");
 
@@ -151,6 +185,9 @@ const createNativeServices = _native.createNativeServices ?? _native.default.cre
 /** `onTick`'s own cadence, in seconds -- `@quadraui/node/examples/db_client_app.ts`'s own `DB_TICK_INTERVAL`. */
 const TOAST_TICK_INTERVAL = 0.1;
 /** Ticks a toast stays up before auto-dismissing (~2.4s) -- the same constant that example uses for its own toast. */
+/** The most rows the Hidden Entities dialog shows at once; the rest follow as these are unhidden. */
+const HIDDEN_DIALOG_MAX_ROWS = 10;
+
 const TOAST_TICKS = 24;
 /** The single toast id every `_pushToast` call shows -- a newer toast replaces whichever one is still open and restarts its countdown, same convention the example above follows. */
 const TOAST_ID = "toast";
@@ -200,6 +237,7 @@ function isConnectionLostError(message: string): boolean {
 type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
   | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number; /** The right-clicked column's index into the result's columns, `null` on the row numbers. */ col: number | null }
+  | { kind: "structure-row"; tabId: string; row: number }
   | { kind: "tab"; index: number }
   | { kind: "saved-query"; id: number }
   | { kind: "history"; id: number };
@@ -237,12 +275,16 @@ class BeekeeperQuadraui {
   queryStore: QueryStore;
   /** Where a saved connection's pins are kept. */
   pinStore: PinStore;
+  /** Where a saved connection's hidden entities are kept. */
+  hiddenStore: HiddenStore;
   /** Where user settings are read from and saved. */
   settingsStore: SettingsStore;
   /** Whether closing the window with unsaved tabs asks first: Beekeeper's "Confirm Before Closing Unsaved Tabs", the inverse of its `dontConfirmWindowClose` setting. */
   confirmWindowClose = true;
   /** Where an unsaved connection's pins are kept: in memory, fresh on each connect, so they last until it disconnects, as in Beekeeper. */
   private _sessionPins: PinStore = createMemoryPinStore();
+  /** Where an unsaved connection's hidden entities are kept, likewise. */
+  private _sessionHidden: HiddenStore = createMemoryHiddenStore();
   session: DbSession | null = null;
   /** The live session's own `ConnectionSpec`, set by `_onConnectClick` on success -- what `_reconnect` (the lost-connection dialog's own Reconnect) opens a fresh session against. `null` before the first successful connect. */
   private _connectionSpec: ConnectionSpec | null = null;
@@ -264,6 +306,8 @@ class BeekeeperQuadraui {
   columnsByTable: ColumnsByTable = new Map();
   /** The open database's pins, in position order (`ui/sidebar.ts`'s Pinned list). */
   pins: Pin[] = [];
+  /** The open database's hidden entities, which the Entities list leaves out. */
+  hidden: HiddenEntity[] = [];
   /** The Pinned list's expanded rows, by table index. */
   expandedPins: Set<number> = new Set();
   /** Narrows the tables panel's tree to names containing this (case-insensitive) -- `ui/sidebar.ts`'s own filter box. */
@@ -341,6 +385,7 @@ class BeekeeperQuadraui {
     queryStore?: QueryStore,
     pinStore?: PinStore,
     settingsStore?: SettingsStore,
+    hiddenStore?: HiddenStore,
   ) {
     this.db = db ?? require("./services/local-db.ts").createLocalDbService();
     this.connectionStore = connectionStore ?? require("./services/local-connection-store.ts").createLocalConnectionStore();
@@ -350,6 +395,8 @@ class BeekeeperQuadraui {
         ? require("./services/memory-query-store.ts").createMemoryQueryStore()
         : require("./services/local-query-store.ts").createLocalQueryStore());
     this.pinStore = pinStore ?? (connectionStore ? createMemoryPinStore() : require("./services/local-pin-store.ts").createLocalPinStore());
+    this.hiddenStore =
+      hiddenStore ?? (connectionStore ? createMemoryHiddenStore() : require("./services/local-hidden-store.ts").createLocalHiddenStore());
     this.settingsStore =
       settingsStore ?? (connectionStore ? createMemorySettingsStore() : require("./services/local-settings-store.ts").createLocalSettingsStore());
     this.app = new ShellApp(width, height, {
@@ -632,7 +679,8 @@ class BeekeeperQuadraui {
             this.status = `Schema failed: ${err.message}`;
           });
         this._sessionPins = createMemoryPinStore();
-        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory(), this._loadPins()]).then(() => {});
+        this._sessionHidden = createMemoryHiddenStore();
+        return Promise.all([tables, this._loadSavedQueries(), this._loadHistory(), this._loadPins(), this._loadHidden()]).then(() => {});
       })
       .catch((err: Error) => {
         this.status = `Connect failed: ${err.message}`;
@@ -731,6 +779,7 @@ class BeekeeperQuadraui {
       this.expandedTables = new Set();
       this.columnsByTable = new Map();
       this.pins = [];
+      this.hidden = [];
       this.expandedPins = new Set();
       this.sidebarFilter = "";
       this.tabs = [];
@@ -880,14 +929,215 @@ class BeekeeperQuadraui {
 
   private _onStructurePill(tabId: string, pill: StructurePill): void {
     const tab = this._structureTabById(tabId);
-    if (tab) tab.activePill = pill;
+    if (!tab) return;
+    tab.activePill = pill;
+    // Each pill's grid has its own rows: what was selected or being edited doesn't carry over.
+    tab.selectedRow = null;
+    tab.editing = null;
+    tab.applyError = null;
   }
 
   private _onStructureRefresh(tabId: string): Promise<void> | void {
     const tab = this._structureTabById(tabId);
     if (!tab) return;
     tab.structure = null;
+    tab.applyError = null;
     return this._loadStructure(tab);
+  }
+
+  private _onStructureSelect(tabId: string, row: number): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) tab.selectedRow = row;
+  }
+
+  /** The Nullable cell has no text to edit: F2 and a double-click on it flip it. Any other editable cell starts its inline edit. */
+  private _beginStructureEdit(tab: StructureTab, row: number, col: number, edit: CellEditState | null): void {
+    const pill = tab.activePill;
+    if (isKeyPill(pill)) {
+      if (!keyCellEditable(tab, pill, row, col)) return;
+      tab.selectedRow = row;
+      if (isUniqueCell(pill, col)) {
+        toggleKeyUnique(tab, row);
+        return;
+      }
+    } else {
+      if (pill !== "columns" || !structureCellEditable(tab, row, col)) return;
+      tab.selectedRow = row;
+      if (col === 2) {
+        toggleStructureNullable(tab, row);
+        return;
+      }
+    }
+    const text = isKeyPill(pill) ? keyCellEditText(tab, pill, row, col) : structureCellEditText(tab, row, col);
+    // The grid seeds a double-click with the text it paints ("(NULL)" for no default), so the edit starts from the value instead.
+    const cursor = edit && text === edit.text ? edit.cursor : Buffer.byteLength(text);
+    tab.editing = { row, col, edit: { text, cursor } };
+  }
+
+  private _onStructureEditRequest(tabId: string, row: number, col: number): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._beginStructureEdit(tab, row, col, null);
+  }
+
+  private _onStructureEditStart(tabId: string, row: number, col: number, edit: CellEditState): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._beginStructureEdit(tab, row, col, edit);
+  }
+
+  private _onStructureEditChange(tabId: string, edit: CellEditState): void {
+    const tab = this._structureTabById(tabId);
+    if (tab?.editing) tab.editing.edit = edit;
+  }
+
+  /** Enter or Tab on an inline edit: the cell takes the text, as a pending change (`ui/structure-edits.ts`'s `setStructureCell`). */
+  private _onStructureEditCommit(tabId: string, row: number, col: number, text: string): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab) return;
+    const editing = tab.editing;
+    tab.editing = null;
+    // The edited cell is the one the edit began on, whatever the grid's cursor says now.
+    const at = editing ?? { row, col };
+    if (isKeyPill(tab.activePill)) setKeyCell(tab, tab.activePill, at.row, at.col, text);
+    else if (tab.activePill === "columns") setStructureCell(tab, at.row, at.col, text);
+  }
+
+  private _onStructureEditCancel(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) tab.editing = null;
+  }
+
+  /** The grid's row menu: Beekeeper's trash button, as a menu item, worded for the pill showing. */
+  private _onStructureContextMenu(tabId: string, row: number, position: { x: number; y: number }): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab || tab.activePill === "triggers") return;
+    tab.selectedRow = row;
+    this._contextMenuTarget = { kind: "structure-row", tabId, row };
+    const pill = tab.activePill;
+    const noun = pill === "columns" ? "column" : pill === "indexes" ? "index" : "relation";
+    let fresh = false;
+    let dropped = false;
+    let canDrop = false;
+    if (pill === "columns") {
+      const at = structureRows(tab)[row];
+      fresh = at?.kind === "add";
+      dropped = !!at?.dropped;
+      canDrop = structureCanDrop(tab, row);
+    } else {
+      const at = keyRows(tab, pill)[row];
+      fresh = at?.kind === "add";
+      dropped = !!at?.dropped;
+      canDrop = keyCanDrop(tab, pill, row);
+    }
+    const label = fresh ? `Delete ${noun}` : dropped ? `Restore ${noun}` : `Remove ${noun}`;
+    this.app.actions.showOverlay("context_menu", { items: [{ id: "structure-ctx:drop", label: cell(label), disabled: !canDrop }] }, position);
+  }
+
+  private _onStructureContextPick(id: string): void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "structure-row" || id !== "structure-ctx:drop") return;
+    const tab = this._structureTabById(target.tabId);
+    if (!tab) return;
+    if (isKeyPill(tab.activePill)) toggleKeyDrop(tab, tab.activePill, target.row);
+    else if (tab.activePill === "columns") toggleStructureDrop(tab, target.row);
+    tab.selectedRow = null;
+  }
+
+  /** "+": a new column, index or relation at the end of the grid showing, selected. */
+  private _onStructureAdd(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (!tab) return;
+    const row = tab.activePill === "columns" ? addStructureColumn(tab) : addKey(tab, tab.activePill);
+    if (row === null) return;
+    tab.selectedRow = row;
+  }
+
+  private _onStructureReset(tabId: string): void {
+    const tab = this._structureTabById(tabId);
+    if (tab) this._resetStructureChanges(tab);
+  }
+
+  /** Drops the pending changes of the pill showing. */
+  private _resetStructureChanges(tab: StructureTab): void {
+    if (tab.activePill === "columns") tab.pending = emptyPendingStructure();
+    else if (tab.activePill === "indexes") tab.pendingIndexes = emptyPendingIndexes();
+    else if (tab.activePill === "relations") tab.pendingRelations = emptyPendingRelations();
+    tab.editing = null;
+    tab.selectedRow = null;
+    tab.applyError = null;
+  }
+
+  /** What Apply (N) counts on the pill showing. */
+  private _structurePendingCount(tab: StructureTab): number {
+    return tab.activePill === "columns" ? structurePendingCount(tab.pending) : keyPendingCount(tab, tab.activePill);
+  }
+
+  /**
+   * Apply and Ctrl+S: sends every change pending on the pill showing at once
+   * (columns, indexes or foreign keys), then reloads the structure and the
+   * sidebar's columns for the table. On an error nothing was applied, the
+   * changes stay pending and the message shows under the grid.
+   */
+  private _onStructureApply(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    const session = this.session;
+    if (!tab || !session || this._structurePendingCount(tab) === 0) return;
+    tab.applyError = null;
+    const pill = tab.activePill;
+    let run: Promise<void>;
+    try {
+      run =
+        pill === "indexes"
+          ? session.alterIndex(buildIndexRequest(tab))
+          : pill === "relations"
+            ? session.alterRelation(buildRelationRequest(tab))
+            : session.alterTable(buildAlterRequest(tab));
+    } catch (err) {
+      tab.applyError = (err as Error).message;
+      return;
+    }
+    const done = { columns: `${tab.tableName} Updated`, indexes: "Indexes Updated", relations: "Relations Updated", triggers: "" }[pill];
+    return run
+      .then(() => {
+        this._resetStructureChanges(tab);
+        this._pushToast(done, "Success");
+        const index = this._tableIndex(tab.tableName, tab.schema);
+        if (index !== -1) this.columnsByTable.delete(index);
+        tab.structure = null;
+        return this._loadStructure(tab);
+      })
+      .catch((err: Error) => {
+        tab.applyError = err.message;
+      });
+  }
+
+  /** Copy SQL: the statements for the changes pending on the pill showing, formatted, in a new query tab. */
+  private _onStructureCopySql(tabId: string): Promise<void> | void {
+    const tab = this._structureTabById(tabId);
+    const session = this.session;
+    if (!tab || !session || this._structurePendingCount(tab) === 0) return;
+    tab.applyError = null;
+    const pill = tab.activePill;
+    let sql: Promise<string>;
+    try {
+      sql =
+        pill === "indexes"
+          ? session.alterIndexSql(buildIndexRequest(tab))
+          : pill === "relations"
+            ? session.alterRelationSql(buildRelationRequest(tab))
+            : session.alterTableSql(buildAlterRequest(tab));
+    } catch (err) {
+      tab.applyError = (err as Error).message;
+      return;
+    }
+    return sql
+      .then((text: string) => {
+        this._newTab();
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(text));
+      })
+      .catch((err: Error) => {
+        tab.applyError = err.message;
+      });
   }
 
   private _tableTabById(tabId: string): TableTab | undefined {
@@ -928,6 +1178,79 @@ class BeekeeperQuadraui {
       .catch((err: Error) => {
         this.status = `Pins failed: ${err.message}`;
       });
+  }
+
+  /** Where the open connection's hidden entities live: the hidden store for a saved connection, else this session's memory. */
+  private _hiddenFor(): HiddenStore {
+    return this.connectionId !== null ? this.hiddenStore : this._sessionHidden;
+  }
+
+  private _loadHidden(): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._hiddenFor()
+      .list(scope)
+      .then((hidden) => {
+        this.hidden = hidden;
+      })
+      .catch((err: Error) => {
+        this.status = `Hidden entities failed: ${err.message}`;
+      });
+  }
+
+  /** The sidebar menu's Hide: takes `table` out of the Entities list. */
+  private _hideTable(table: TableInfo): Promise<void> {
+    const scope = this._pinScope();
+    if (!scope) return Promise.resolve();
+    return this._hiddenFor()
+      .add(scope, table)
+      .then(() => this._loadHidden())
+      .catch((err: Error) => {
+        this.status = `Hide failed: ${err.message}`;
+      });
+  }
+
+  /** The Hidden Entities dialog's Unhide. */
+  private _unhideTable(hidden: HiddenEntity): Promise<void> {
+    return this._hiddenFor()
+      .remove(hidden.id)
+      .then(() => this._loadHidden())
+      .then(() => this._showHiddenDialog())
+      .catch((err: Error) => {
+        this.status = `Unhide failed: ${err.message}`;
+      });
+  }
+
+  /**
+   * Beekeeper's "Hidden Entities" dialog: each hidden entity with an Unhide
+   * button, or "No hidden entities". `showDialog` fixes the height when it
+   * opens, so an unhide calls this again, which replaces the open dialog.
+   */
+  private _showHiddenDialog(): void {
+    const compact = this._compact;
+    // Layout sizes are pixels (a terminal row is 16, a column 8); the dialog's own size is cells on a terminal.
+    const rowPx = compact ? 16 : 30;
+    const shown = this.hidden.slice(0, HIDDEN_DIALOG_MAX_ROWS);
+    const content = () =>
+      shown.length === 0
+        ? Text("No hidden entities")
+        : Column(
+            shown.map((entity, i) =>
+              Row(
+                [
+                  Text(`${entity.kind === "view" ? "VW" : "TBL"} ${entity.name}`, { size: "1fr", valign: "Center" }),
+                  Button("Unhide", { id: `hidden:unhide:${i}`, size: 80, variant: "Secondary", onClick: () => this._unhideTable(entity) }),
+                ],
+                { size: rowPx, gap: 8 },
+              ),
+            ),
+          );
+    this.app.showDialog(new DialogView(content), {
+      title: "Hidden Entities",
+      buttons: [{ id: "close", label: "Close", is_cancel: true, is_default: true }],
+      width: compact ? 60 : 420,
+      height: Math.max(1, shown.length) * (compact ? 1 : rowPx),
+    });
   }
 
   /** The sidebar menu's Pin: adds `table` to the end of the Pinned list. */
@@ -972,6 +1295,7 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:drop") return this._dropOrTruncate(table, "drop");
     if (id === "sidebar-ctx:truncate") return this._dropOrTruncate(table, "truncate");
     if (id === "sidebar-ctx:duplicate") return this._duplicateTable(table);
+    if (id === "sidebar-ctx:hide") return this._hideTable(table);
     if (id === "sidebar-ctx:pin") return this._pinTable(table);
     if (id === "sidebar-ctx:unpin") return this._unpinTable(table);
   }
@@ -2004,6 +2328,7 @@ class BeekeeperQuadraui {
   private _saveTab(index: number): Promise<void> | void {
     const tab = this.tabs[index];
     if (tab?.kind === "table") return this._onTableApply(tab.id);
+    if (tab?.kind === "structure") return this._onStructureApply(tab.id);
     if (!tab || tab.kind !== "query") return;
     if (tab.savedQueryId !== null) return this._writeSavedQuery(tab, tab.title);
     this._askName("Saved Query Name", "", (title) => this._writeSavedQuery(tab, title));
@@ -2321,6 +2646,7 @@ class BeekeeperQuadraui {
       // render, not the moment the promise settles; nothing here awaits it.
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:") || id.startsWith("table-ctx:")) this._onResultContextPick(id);
+      else if (id.startsWith("structure-ctx:")) this._onStructureContextPick(id);
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
       else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
@@ -2468,6 +2794,8 @@ class BeekeeperQuadraui {
       expandedPins: this.expandedPins,
       columnsByTable: this.columnsByTable,
       pins: this.pins,
+      hidden: this.hidden,
+      onViewHidden: () => this._showHiddenDialog(),
       filterQuery: this.sidebarFilter,
       onFilterChange: (value: string) => (this.sidebarFilter = value),
       onToggleExpand: (path: number[]) => this._toggleTable(path),
@@ -2560,6 +2888,17 @@ class BeekeeperQuadraui {
       onStructurePill: (tabId: string, pill: StructurePill) => this._onStructurePill(tabId, pill),
       onStructureOpenData: (tabId: string) => this._onOpenDataFromStructure(tabId),
       onStructureRefresh: (tabId: string) => this._onStructureRefresh(tabId),
+      onStructureSelect: (tabId: string, row: number) => this._onStructureSelect(tabId, row),
+      onStructureEditRequest: (tabId: string, row: number, col: number) => this._onStructureEditRequest(tabId, row, col),
+      onStructureEditStart: (tabId: string, row: number, col: number, edit: CellEditState) => this._onStructureEditStart(tabId, row, col, edit),
+      onStructureEditChange: (tabId: string, edit: CellEditState) => this._onStructureEditChange(tabId, edit),
+      onStructureEditCommit: (tabId: string, row: number, col: number, text: string) => this._onStructureEditCommit(tabId, row, col, text),
+      onStructureEditCancel: (tabId: string) => this._onStructureEditCancel(tabId),
+      onStructureContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => this._onStructureContextMenu(tabId, row, position),
+      onStructureAdd: (tabId: string) => this._onStructureAdd(tabId),
+      onStructureApply: (tabId: string) => this._onStructureApply(tabId),
+      onStructureReset: (tabId: string) => this._onStructureReset(tabId),
+      onStructureCopySql: (tabId: string) => this._onStructureCopySql(tabId),
       onClose: (index: number) => this._closeTab(index),
       onReorder: (fromIndex: number, toIndex: number) => this._onTabReorder(fromIndex, toIndex),
       onTabContextMenu: (index: number, position: { x: number; y: number }) => this._onTabContextMenu(index, position),

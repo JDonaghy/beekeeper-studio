@@ -14,6 +14,10 @@ import type {
   ExportOutcome,
   ExportProgress,
   ExportRequest,
+  AlterIndexRequest,
+  AlterRelationRequest,
+  AlterSupport,
+  AlterTableRequest,
   FilterClause,
   QueryResult,
   SelectTopOptions,
@@ -201,12 +205,88 @@ function joinColumns(value: string | string[]): string {
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
+/** What the driver's dialect lets a table's columns be changed by (`disabledFeatures.alter` in `@shared/lib/dialects`), as Beekeeper's own Structure editor reads it. */
+async function alterSupport(dialect: string): Promise<AlterSupport> {
+  const { getDialectData } = await import("@shared/lib/dialects/index.ts");
+  const data = getDialectData(dialect as never);
+  const off = (data.disabledFeatures?.alter ?? {}) as Record<string, boolean | undefined>;
+  const disabled = data.disabledFeatures ?? {};
+  const indexesOk = !off.everything && !off.indexes && !disabled.indexes;
+  const relationsOk = !off.everything && !disabled.relations;
+  return {
+    addIndex: indexesOk,
+    dropIndex: indexesOk,
+    indexDesc: !disabled.index?.desc,
+    addRelation: relationsOk && !off.addConstraint,
+    dropRelation: relationsOk && !off.dropConstraint,
+    constraintActions: [...((data as { constraintActions?: string[] }).constraintActions ?? [])],
+    relationSchemas: dialect === "postgresql" || dialect === "sqlserver",
+    renameColumn: !off.everything && !off.renameColumn,
+    alterColumn: !off.everything && !off.alterColumn,
+    addColumn: !off.everything && !off.addColumn,
+    dropColumn: !off.everything && !off.dropColumn,
+    defaultColumnType: data.defaultColumnType || "VARCHAR(255)",
+  };
+}
+
+/** Beekeeper's `AlterTableSpec` for `request`: each edit one `SchemaItemChange` per changed field. */
+function toAlterSpec(request: AlterTableRequest) {
+  const alterations: { changeType: string; columnName: string; newValue: string | boolean | null }[] = [];
+  for (const edit of request.edits) {
+    if (edit.name !== undefined) alterations.push({ changeType: "columnName", columnName: edit.column, newValue: edit.name });
+    if (edit.dataType !== undefined) alterations.push({ changeType: "dataType", columnName: edit.column, newValue: edit.dataType });
+    if (edit.nullable !== undefined) alterations.push({ changeType: "nullable", columnName: edit.column, newValue: edit.nullable });
+    if (edit.defaultValue !== undefined) alterations.push({ changeType: "defaultValue", columnName: edit.column, newValue: edit.defaultValue });
+  }
+  return {
+    table: request.table,
+    schema: request.schema ?? undefined,
+    alterations,
+    adds: request.adds.map((a) => ({ columnName: a.name, dataType: a.dataType, nullable: a.nullable, defaultValue: a.defaultValue })),
+    drops: request.drops,
+    reorder: null,
+  };
+}
+
+/** Beekeeper's `IndexAlterations` for `request`: each column ascending unless `desc`, and with no order at all where the dialect has no descending columns. */
+function toIndexSpec(request: AlterIndexRequest, desc: boolean) {
+  return {
+    table: request.table,
+    schema: request.schema ?? undefined,
+    additions: request.adds.map((a) => ({
+      name: a.name || undefined,
+      unique: a.unique,
+      columns: a.columns.map((c) => (desc ? { name: c.name, order: c.desc ? "DESC" : "ASC" } : { name: c.name })),
+    })),
+    drops: request.drops.map((name) => ({ name })),
+  };
+}
+
+/** Beekeeper's `RelationAlterations` for `request`. */
+function toRelationSpec(request: AlterRelationRequest) {
+  return {
+    table: request.table,
+    schema: request.schema ?? undefined,
+    additions: request.adds.map((a) => ({
+      constraintName: a.name || undefined,
+      fromColumn: a.column,
+      toSchema: a.fkSchema ?? undefined,
+      toTable: a.fkTable,
+      toColumn: a.fkColumn,
+      onUpdate: a.onUpdate,
+      onDelete: a.onDelete,
+    })),
+    drops: request.drops,
+  };
+}
+
 /**
  * `DbSession.describeTable`. SQLite's `getTableProperties` reports the row
  * count as `size`, so a size in bytes is only taken from other drivers.
  */
 async function describeTable(
   client: SchemaClient,
+  dialect: string,
   reportsSize: boolean,
   table: string,
   schema: string | null,
@@ -255,6 +335,7 @@ async function describeTable(
     })),
     rowCount: Number(rowCount),
     sizeBytes: reportsSize && typeof properties?.size === "number" ? properties.size : null,
+    alter: await alterSupport(dialect),
   };
 }
 
@@ -413,7 +494,19 @@ function createLocalDbService(): DbService {
         listTables: () => listTables(client),
         listColumns: (table: string, schema?: string | null) => listColumns(client, table, schema),
         describeTable: (table: string, schema: string | null, kind: TableInfo["kind"]) =>
-          describeTable(client, spec.client !== "sqlite", table, schema, kind),
+          describeTable(client, spec.client, spec.client !== "sqlite", table, schema, kind),
+        alterTableSql: (request: AlterTableRequest) => client.alterTableSql(toAlterSpec(request)),
+        alterTable: async (request: AlterTableRequest) => {
+          await client.alterTable(toAlterSpec(request));
+        },
+        alterIndexSql: async (request: AlterIndexRequest) => (await client.alterIndexSql(toIndexSpec(request, (await alterSupport(spec.client)).indexDesc))) ?? "",
+        alterIndex: async (request: AlterIndexRequest) => {
+          await client.alterIndex(toIndexSpec(request, (await alterSupport(spec.client)).indexDesc));
+        },
+        alterRelationSql: async (request: AlterRelationRequest) => (await client.alterRelationSql(toRelationSpec(request))) ?? "",
+        alterRelation: async (request: AlterRelationRequest) => {
+          await client.alterRelation(toRelationSpec(request));
+        },
         selectTop: (table: string, options: SelectTopOptions) => selectTop(client, table, options),
         // The client's own `applyChanges` runs every insert, update and
         // delete inside one BEGIN/COMMIT and rolls back on the first error.

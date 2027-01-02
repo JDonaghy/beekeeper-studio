@@ -64,6 +64,8 @@ const {
 const { buttonWidth, filterGap, filterRowHeight, numberedGrid, RESULT_ROW_HEIGHT_PX, resultCellPaddingX } = require("./grid.ts");
 const { TAB_ICONS } = require("./icons.ts");
 const { renderStructureTabContent } = require("./structure.ts");
+const { structurePendingCount } = require("./structure-edits.ts");
+const { keyPendingCount } = require("./structure-keys.ts");
 
 const NEW_TAB_ID = "tabs:new";
 
@@ -867,6 +869,17 @@ interface TabsAreaHandlers extends QueryTabHandlers {
   /** Opens (or reveals) the data tab for a Structure tab's table. */
   onStructureOpenData: (tabId: string) => Promise<void> | void;
   onStructureRefresh: (tabId: string) => Promise<void> | void;
+  onStructureSelect: (tabId: string, row: number) => void;
+  onStructureEditRequest: (tabId: string, row: number, col: number) => void;
+  onStructureEditStart: (tabId: string, row: number, col: number, edit: CellEditState) => void;
+  onStructureEditChange: (tabId: string, edit: CellEditState) => void;
+  onStructureEditCommit: (tabId: string, row: number, col: number, text: string) => void;
+  onStructureEditCancel: (tabId: string) => void;
+  onStructureContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => void;
+  onStructureAdd: (tabId: string) => void;
+  onStructureApply: (tabId: string) => Promise<void> | void;
+  onStructureReset: (tabId: string) => void;
+  onStructureCopySql: (tabId: string) => Promise<void> | void;
   onClose: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onTabContextMenu: (index: number, position: { x: number; y: number }) => void;
@@ -883,6 +896,9 @@ function tabIcon(tab: TabModel) {
 /** Whether `tab`'s unsaved-changes marker (`TabOptions.isDirty`) paints: a query tab whose editor text no longer matches `savedText`, or a table tab with pending changes, as Beekeeper marks both. */
 function tabIsDirty(tab: TabModel): boolean {
   if (tab.kind === "table") return pendingCount(tab.pending) > 0;
+  if (tab.kind === "structure") {
+    return structurePendingCount(tab.pending) > 0 || keyPendingCount(tab, "indexes") > 0 || keyPendingCount(tab, "relations") > 0;
+  }
   return tab.kind === "query" && tab.doc.getText() !== tab.savedText;
 }
 
@@ -926,7 +942,18 @@ function renderTabsArea(tabs: TabModel[], activeIndex: number, handlers: TabsAre
               onPillSelect: (pill: StructurePill) => handlers.onStructurePill(tab.id, pill),
               onOpenData: () => handlers.onStructureOpenData(tab.id),
               onRefresh: () => handlers.onStructureRefresh(tab.id),
-            })
+              onSelect: (row: number) => handlers.onStructureSelect(tab.id, row),
+              onEditRequest: (row: number, col: number) => handlers.onStructureEditRequest(tab.id, row, col),
+              onEditStart: (row: number, col: number, edit: CellEditState) => handlers.onStructureEditStart(tab.id, row, col, edit),
+              onEditChange: (edit: CellEditState) => handlers.onStructureEditChange(tab.id, edit),
+              onEditCommit: (row: number, col: number, text: string) => handlers.onStructureEditCommit(tab.id, row, col, text),
+              onEditCancel: () => handlers.onStructureEditCancel(tab.id),
+              onContextMenu: (row: number, position: { x: number; y: number }) => handlers.onStructureContextMenu(tab.id, row, position),
+              onAdd: () => handlers.onStructureAdd(tab.id),
+              onApply: () => handlers.onStructureApply(tab.id),
+              onReset: () => handlers.onStructureReset(tab.id),
+              onCopySql: () => handlers.onStructureCopySql(tab.id),
+            }, colors)
           : renderQueryTabContent(tab, handlers);
     return Tab(content, { title: tab.title, id: tab.id, closable: true, isDirty: tabIsDirty(tab), icon: tabIcon(tab) });
   });
