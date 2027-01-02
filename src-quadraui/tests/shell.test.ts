@@ -39,7 +39,8 @@ test("connect to a SQLite file, run a query, see the rows", async () => {
   const fixture = new DatabaseSync(dbPath);
   fixture.exec("create table fruit (name text); insert into fruit values ('apple'), ('pear');");
   fixture.close();
-  const bq = new BeekeeperQuadraui(100, 40, undefined, fakeConnectionStore());
+  // Wide enough for the status bar to show the row count after the file's path: a macOS temp dir is long.
+  const bq = new BeekeeperQuadraui(140, 40, undefined, fakeConnectionStore());
   await bq.ready;
   const h = harness(bq.app);
   try {
