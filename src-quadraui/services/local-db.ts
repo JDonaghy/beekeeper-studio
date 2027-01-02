@@ -395,6 +395,11 @@ function exportTable(client: unknown, request: ExportRequest, onProgress?: (prog
   };
 }
 
+/** The client's `DatabaseElement` value for a table or view: the enum's own string values (`'TABLE'`, `'VIEW'`), so no import of it is needed. */
+function elementType(kind: TableInfo["kind"]): any {
+  return kind === "view" ? "VIEW" : "TABLE";
+}
+
 function createLocalDbService(): DbService {
   return {
     async connect(spec: ConnectionSpec): Promise<DbSession> {
@@ -416,6 +421,23 @@ function createLocalDbService(): DbService {
           await client.applyChanges(changes);
         },
         exportTable: (request: ExportRequest, onProgress?: (progress: ExportProgress) => void) => exportTable(client, request, onProgress),
+        async createScript(name: string, schema: string | null, kind: TableInfo["kind"]) {
+          const script: string | string[] =
+            kind === "view" ? await client.getViewCreateScript(name, schema ?? undefined) : await client.getTableCreateScript(name, schema ?? undefined);
+          return Array.isArray(script) ? String(script[0] ?? "") : String(script ?? "");
+        },
+        async renameElement(name: string, newName: string, schema: string | null, kind: TableInfo["kind"]) {
+          await client.setElementName(name, newName, elementType(kind), schema ?? undefined);
+        },
+        async dropElement(name: string, schema: string | null, kind: TableInfo["kind"]) {
+          await client.dropElement(name, elementType(kind), schema ?? undefined);
+        },
+        async truncateTable(name: string, schema: string | null) {
+          await client.truncateElement(name, elementType("table"), schema ?? undefined);
+        },
+        async duplicateTable(name: string, newName: string, schema: string | null) {
+          await client.duplicateTable(name, newName, schema ?? undefined);
+        },
         close: () => client.disconnect(),
       };
     },

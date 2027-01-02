@@ -324,3 +324,43 @@ test("exportTable writes each format through Beekeeper's exporters, honouring a 
     }
   });
 });
+
+test("create script, rename, duplicate, truncate and drop work on a real SQLite file", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-"));
+  const dbPath = path.join(dir, "fixture.sqlite");
+  const { DatabaseSync } = require("node:sqlite");
+  const fixture = new DatabaseSync(dbPath);
+  fixture.exec("create table t (id integer primary key, name text);" +
+    "insert into t values (1, 'a'), (2, 'b');" +
+    "create view v as select name from t;");
+  fixture.close();
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  const names = async () => (await session.listTables()).map((t: { name: string }) => t.name).sort();
+  const count = async (table: string) => Number((await session.query(`select count(*) as n from "${table}"`))[0].rows[0][0]);
+  try {
+    assert.match(await session.createScript("t", null, "table"), /CREATE TABLE "?t"?/i);
+    assert.match(await session.createScript("v", null, "view"), /CREATE VIEW v/i);
+
+    await session.duplicateTable("t", "t_copy", null);
+    assert.deepEqual(await names(), ["t", "t_copy", "v"]);
+    assert.equal(await count("t_copy"), 2);
+
+    await session.renameElement("t_copy", "t_renamed", null, "table");
+    assert.deepEqual(await names(), ["t", "t_renamed", "v"]);
+
+    // SQLite can't rename a view; the client refuses, and the view survives.
+    await assert.rejects(session.renameElement("v", "v2", null, "view"));
+    assert.ok((await names()).includes("v"));
+
+    await session.truncateTable("t_renamed", null);
+    assert.equal(await count("t_renamed"), 0);
+    assert.equal(await count("t"), 2);
+
+    await session.dropElement("t_renamed", null, "table");
+    await session.dropElement("v", null, "view");
+    assert.deepEqual(await names(), ["t"]);
+  } finally {
+    await session.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

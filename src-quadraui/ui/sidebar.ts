@@ -48,9 +48,12 @@ const HEADER_PATH_BASE = 60_000;
  * this file's own top doc), `main.ts`'s own `_onSidebarContextMenu`/
  * `_onSidebarContextPick`. Beekeeper pins from a pin button on the row
  * itself; a quadraui `Tree` row has no buttons of its own, so Pin and Unpin
- * are menu items here.
+ * are menu items here. Beekeeper warns when Truncate or Duplicate is picked
+ * on a view; here they're dimmed instead. Rename is dimmed where the driver
+ * can't rename the element (a SQLite view). "Import from File" and "Hide"
+ * aren't here: the first is a paid feature, the second isn't built yet.
  */
-function sidebarTableMenuItems(pinned: boolean) {
+function sidebarTableMenuItems(pinned: boolean, options: { isTable: boolean; canRename: boolean }) {
   return [
     { id: "sidebar-ctx:open", label: cell("View Data") },
     { id: "sidebar-ctx:structure", label: cell("View Structure") },
@@ -59,7 +62,12 @@ function sidebarTableMenuItems(pinned: boolean) {
     { id: "sidebar-ctx:copy-name", label: cell("Copy Name") },
     pinned ? { id: "sidebar-ctx:unpin", label: cell("Unpin") } : { id: "sidebar-ctx:pin", label: cell("Pin") },
     { id: null, label: cell("") },
+    { id: "sidebar-ctx:sql-create", label: cell("SQL: Create") },
     { id: "sidebar-ctx:select-top", label: cell("SQL: Select Top") },
+    { id: "sidebar-ctx:rename", label: cell("Rename"), disabled: !options.canRename },
+    { id: "sidebar-ctx:drop", label: cell("Drop") },
+    { id: "sidebar-ctx:truncate", label: cell("Truncate"), disabled: !options.isTable },
+    { id: "sidebar-ctx:duplicate", label: cell("Duplicate"), disabled: !options.isTable },
     { id: null, label: cell("") },
     { id: "sidebar-ctx:refresh", label: cell("Refresh") },
   ];

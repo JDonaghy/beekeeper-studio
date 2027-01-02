@@ -229,6 +229,16 @@ export interface DbSession {
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   /** Applies a table tab's pending edits in one transaction; rejects, with nothing applied, if any of them fails. */
   applyChanges(changes: TableChanges): Promise<void>;
+  /** The `CREATE` statement that rebuilds `name`, as the driver reports it: a table's, or a view's. */
+  createScript(name: string, schema: string | null, kind: TableInfo["kind"]): Promise<string>;
+  /** Renames a table or view; rejects with the driver's message when it can't (SQLite can't rename a view). */
+  renameElement(name: string, newName: string, schema: string | null, kind: TableInfo["kind"]): Promise<void>;
+  /** Drops a table or view. */
+  dropElement(name: string, schema: string | null, kind: TableInfo["kind"]): Promise<void>;
+  /** Deletes every row of a table. */
+  truncateTable(name: string, schema: string | null): Promise<void>;
+  /** Creates `newName` holding a copy of the table's rows; its indexes, relations and triggers aren't copied. */
+  duplicateTable(name: string, newName: string, schema: string | null): Promise<void>;
   /** Streams `request.table`'s rows to `request.filePath`, reporting progress after each chunk. */
   exportTable(request: ExportRequest, onProgress?: (progress: ExportProgress) => void): ExportJob;
   close(): Promise<void>;
