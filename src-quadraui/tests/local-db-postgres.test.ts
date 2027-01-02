@@ -8,9 +8,9 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createLocalDbService } = require("../services/local-db.ts");
-import type { ConnectionSpec, DbSession } from "../services/db.ts";
+import type { DbSession, ServerConnectionSpec } from "../services/db.ts";
 
-type PgSpec = Extract<ConnectionSpec, { client: "postgresql" }>;
+type PgSpec = ServerConnectionSpec;
 
 let dbConfig: PgSpec | null = null;
 let skipReason = "";
@@ -360,10 +360,8 @@ pgTest(
   `create table bq_pg_alter.things (id integer primary key, label text, qty integer, spare text);`,
   async (session) => {
     const structure = await session.describeTable("things", "bq_pg_alter", "table");
-    assert.deepEqual(
-      { ...structure.alter, defaultColumnType: undefined },
-      { renameColumn: true, alterColumn: true, addColumn: true, dropColumn: true, defaultColumnType: undefined },
-    );
+    const { renameColumn, alterColumn, addColumn, dropColumn } = structure.alter!;
+    assert.deepEqual({ renameColumn, alterColumn, addColumn, dropColumn }, { renameColumn: true, alterColumn: true, addColumn: true, dropColumn: true });
 
     const request = {
       table: "things",
@@ -386,7 +384,8 @@ pgTest(
     const byName = Object.fromEntries(after.columns.map((c) => [c.name, c]));
     assert.equal(byName.title.nullable, false);
     assert.ok(byName.title.defaultValue?.includes("untitled"));
-    assert.equal(byName.qty.dataType.toLowerCase(), "bigint");
+    // Postgres reports bigint as int8(64,0) through Beekeeper's column listing; it was integer (int4) before.
+    assert.match(byName.qty.dataType, /^(bigint|int8)/i);
   },
 );
 
