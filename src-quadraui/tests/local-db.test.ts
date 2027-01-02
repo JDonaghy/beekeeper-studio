@@ -403,3 +403,59 @@ test("alterTable renames, adds and drops columns on a real SQLite file, and desc
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("alterIndex adds and drops indexes on a real SQLite file; alterRelation builds the SQL and SQLite refuses to run it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-"));
+  const dbPath = path.join(dir, "fixture.sqlite");
+  const { DatabaseSync } = require("node:sqlite");
+  const fixture = new DatabaseSync(dbPath);
+  fixture.exec("create table t (id integer primary key, name text, qty integer);" +
+    "create table owners (id integer primary key);" +
+    "create index t_old on t (qty);");
+  fixture.close();
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  const indexes = async () => (await session.describeTable("t", null, "table")).indexes;
+  try {
+    const { alter } = await session.describeTable("t", null, "table");
+    assert.equal(alter.addIndex, true);
+    assert.equal(alter.dropIndex, true);
+    assert.equal(alter.indexDesc, true);
+    assert.equal(alter.addRelation, false); // SQLite can't add or drop a constraint after the table exists
+    assert.equal(alter.dropRelation, false);
+    assert.equal(alter.relationSchemas, false);
+    assert.ok(alter.constraintActions.includes("CASCADE"));
+
+    const request = {
+      table: "t",
+      schema: null,
+      adds: [{ name: "t_name_qty", unique: true, columns: [{ name: "name", desc: false }, { name: "qty", desc: true }] }],
+      drops: ["t_old"],
+    };
+    const sql = await session.alterIndexSql(request);
+    assert.match(sql, /CREATE\s+UNIQUE\s+INDEX/i);
+    assert.match(sql, /DROP INDEX/i);
+    assert.ok((await indexes()).some((i: { name: string }) => i.name === "t_old"), "the SQL alone changes nothing");
+
+    await session.alterIndex(request);
+    const after = await indexes();
+    assert.ok(!after.some((i: { name: string }) => i.name === "t_old"));
+    const created = after.find((i: { name: string }) => i.name === "t_name_qty");
+    assert.equal(created.unique, true);
+    assert.equal(created.columns, "name, qty DESC");
+
+    const relation = {
+      table: "t",
+      schema: null,
+      adds: [{ name: "t_owner", column: "qty", fkSchema: null, fkTable: "owners", fkColumn: "id", onUpdate: "NO ACTION", onDelete: "CASCADE" }],
+      drops: [],
+    };
+    const relationSql = await session.alterRelationSql(relation);
+    assert.match(relationSql, /ADD CONSTRAINT "?t_owner"?/i);
+    assert.match(relationSql, /REFERENCES "?owners"?/i);
+    assert.match(relationSql, /ON DELETE CASCADE/i);
+    await assert.rejects(session.alterRelation(relation));
+  } finally {
+    await session.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

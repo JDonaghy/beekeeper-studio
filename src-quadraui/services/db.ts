@@ -108,6 +108,16 @@ export interface AlterSupport {
   dropColumn: boolean;
   /** The type a new column starts with. */
   defaultColumnType: string;
+  addIndex: boolean;
+  dropIndex: boolean;
+  /** Whether an index column can be descending; without it every column is ascending. */
+  indexDesc: boolean;
+  addRelation: boolean;
+  dropRelation: boolean;
+  /** The values `ON UPDATE` and `ON DELETE` take, in the driver's own spelling. */
+  constraintActions: string[];
+  /** Whether a foreign key names its table's schema (Postgres and SQL Server do). */
+  relationSchemas: boolean;
 }
 
 /** One column a change adds. */
@@ -136,6 +146,49 @@ export interface AlterTableRequest {
   edits: ColumnEdit[];
   adds: NewColumn[];
   /** Columns to drop, by current name. */
+  drops: string[];
+}
+
+/** One column of a new index; `desc` is ignored where the driver has no descending columns. */
+export interface NewIndexColumn {
+  name: string;
+  desc: boolean;
+}
+
+/** One index a change adds. */
+export interface NewIndex {
+  name: string;
+  unique: boolean;
+  columns: NewIndexColumn[];
+}
+
+/** A table's index changes, applied together. Beekeeper's `IndexAlterations`, as plain data. */
+export interface AlterIndexRequest {
+  table: string;
+  schema: string | null;
+  adds: NewIndex[];
+  /** Indexes to drop, by name. */
+  drops: string[];
+}
+
+/** One foreign key a change adds. */
+export interface NewRelation {
+  name: string;
+  column: string;
+  /** The referenced table's schema, or `null` for none. */
+  fkSchema: string | null;
+  fkTable: string;
+  fkColumn: string;
+  onUpdate: string;
+  onDelete: string;
+}
+
+/** A table's foreign key changes, applied together. Beekeeper's `RelationAlterations`, as plain data. */
+export interface AlterRelationRequest {
+  table: string;
+  schema: string | null;
+  adds: NewRelation[];
+  /** Constraints to drop, by name. */
   drops: string[];
 }
 
@@ -271,6 +324,14 @@ export interface DbSession {
   alterTableSql(request: AlterTableRequest): Promise<string>;
   /** Applies `request`'s column changes; rejects with the driver's message, leaving the table as it was, when it can't. */
   alterTable(request: AlterTableRequest): Promise<void>;
+  /** The SQL `alterIndex` would run for `request`. */
+  alterIndexSql(request: AlterIndexRequest): Promise<string>;
+  /** Applies `request`'s index changes; rejects with the driver's message when it can't. */
+  alterIndex(request: AlterIndexRequest): Promise<void>;
+  /** The SQL `alterRelation` would run for `request`. */
+  alterRelationSql(request: AlterRelationRequest): Promise<string>;
+  /** Applies `request`'s foreign key changes; rejects with the driver's message when it can't. */
+  alterRelation(request: AlterRelationRequest): Promise<void>;
   /** One page of `table`'s rows. */
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   /** Applies a table tab's pending edits in one transaction; rejects, with nothing applied, if any of them fails. */
