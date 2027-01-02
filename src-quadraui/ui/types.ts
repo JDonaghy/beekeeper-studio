@@ -3,6 +3,7 @@
 // Document, ...) are required where they're used instead.
 
 import type { PendingChanges } from "./table-edits.ts";
+import type { PendingStructure } from "./structure-edits.ts";
 import type { Document } from "@quadraui/node/app";
 import type { CellEditState } from "@quadraui/node/wire";
 import type { CellValue, ColumnInfo, TableStructure } from "../services/db.ts";
@@ -144,7 +145,7 @@ export interface TableTab {
 /** Which grid a Structure tab shows: Beekeeper's pills, in its order. */
 export type StructurePill = "columns" | "indexes" | "relations" | "triggers";
 
-/** A table's Structure tab: its columns and, for a table, its indexes, foreign keys and triggers. Read-only. */
+/** A table's Structure tab: its columns and, for a table, its indexes, foreign keys and triggers. Only the Columns grid can be edited. */
 export interface StructureTab {
   kind: "structure";
   id: string;
@@ -157,6 +158,14 @@ export interface StructureTab {
   /** The error `describeTable` rejected with, or `null`. */
   error: string | null;
   activePill: StructurePill;
+  /** Column changes not yet applied (`ui/structure-edits.ts`). */
+  pending: PendingStructure;
+  /** The Columns grid's selected row, or `null`: the row the trash button acts on. */
+  selectedRow: number | null;
+  /** The cell being edited in place, or `null`: its row, its column, and the edit's text and caret (`Table`'s `editing`). */
+  editing: { row: number; col: number; edit: CellEditState } | null;
+  /** The message Apply or Copy to SQL last failed with, shown over the grid until the next try. */
+  applyError: string | null;
 }
 
 export type Tab = QueryTab | TableTab | StructureTab;

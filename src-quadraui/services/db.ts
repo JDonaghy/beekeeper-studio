@@ -99,6 +99,46 @@ export interface StructureTrigger {
   sql: string | null;
 }
 
+/** What the driver lets a table's columns be changed by; `false` for a kind of change it can't make (SQLite can only rename, add and drop). */
+export interface AlterSupport {
+  renameColumn: boolean;
+  /** Type, nullability and default. */
+  alterColumn: boolean;
+  addColumn: boolean;
+  dropColumn: boolean;
+  /** The type a new column starts with. */
+  defaultColumnType: string;
+}
+
+/** One column a change adds. */
+export interface NewColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** An SQL expression, or `null` for none. */
+  defaultValue: string | null;
+}
+
+/** One existing column's changes; a field left out is unchanged. `name` is the new name. */
+export interface ColumnEdit {
+  /** The column as it is now, before any rename. */
+  column: string;
+  name?: string;
+  dataType?: string;
+  nullable?: boolean;
+  defaultValue?: string | null;
+}
+
+/** A table's column changes, applied together. Beekeeper's `AlterTableSpec`, flattened to plain data. */
+export interface AlterTableRequest {
+  table: string;
+  schema: string | null;
+  edits: ColumnEdit[];
+  adds: NewColumn[];
+  /** Columns to drop, by current name. */
+  drops: string[];
+}
+
 /** Everything a table's Structure view shows. A view has columns only. */
 export interface TableStructure {
   columns: StructureColumn[];
@@ -109,6 +149,8 @@ export interface TableStructure {
   rowCount: number | null;
   /** The table's size on disk in bytes, or `null` when the driver doesn't report it. */
   sizeBytes: number | null;
+  /** What its columns can be changed by. Absent (or on a view) means they can't be edited. */
+  alter?: AlterSupport;
 }
 
 export interface OrderByClause {
@@ -225,6 +267,10 @@ export interface DbSession {
   listColumns(table: string, schema?: string | null): Promise<ColumnInfo[]>;
   /** What `table`'s Structure view shows: columns, and for a table also its indexes, foreign keys, triggers, row count and size. */
   describeTable(table: string, schema: string | null, kind: TableInfo["kind"]): Promise<TableStructure>;
+  /** The SQL `alterTable` would run for `request`, as Beekeeper builds it for the driver. */
+  alterTableSql(request: AlterTableRequest): Promise<string>;
+  /** Applies `request`'s column changes; rejects with the driver's message, leaving the table as it was, when it can't. */
+  alterTable(request: AlterTableRequest): Promise<void>;
   /** One page of `table`'s rows. */
   selectTop(table: string, options: SelectTopOptions): Promise<QueryResult & { totalRows?: number }>;
   /** Applies a table tab's pending edits in one transaction; rejects, with nothing applied, if any of them fails. */

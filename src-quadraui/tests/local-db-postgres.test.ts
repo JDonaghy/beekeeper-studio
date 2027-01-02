@@ -353,3 +353,39 @@ test("a bad password rejects with the driver's message", async (t) => {
     /password authentication failed/i,
   );
 });
+
+pgTest(
+  "alterTable renames, retypes, re-defaults, adds and drops columns, and describeTable says Postgres can alter them all",
+  "bq_pg_alter",
+  `create table bq_pg_alter.things (id integer primary key, label text, qty integer, spare text);`,
+  async (session) => {
+    const structure = await session.describeTable("things", "bq_pg_alter", "table");
+    assert.deepEqual(
+      { ...structure.alter, defaultColumnType: undefined },
+      { renameColumn: true, alterColumn: true, addColumn: true, dropColumn: true, defaultColumnType: undefined },
+    );
+
+    const request = {
+      table: "things",
+      schema: "bq_pg_alter",
+      edits: [
+        { column: "label", name: "title", nullable: false, defaultValue: "'untitled'" },
+        { column: "qty", dataType: "bigint" },
+      ],
+      adds: [{ name: "score", dataType: "integer", nullable: true, defaultValue: null }],
+      drops: ["spare"],
+    };
+    const sql = await session.alterTableSql(request);
+    assert.match(sql, /RENAME COLUMN/i);
+    assert.match(sql, /ADD COLUMN/i);
+    assert.match(sql, /DROP COLUMN/i);
+
+    await session.alterTable(request);
+    const after = await session.describeTable("things", "bq_pg_alter", "table");
+    assert.deepEqual(after.columns.map((c) => c.name), ["id", "title", "qty", "score"]);
+    const byName = Object.fromEntries(after.columns.map((c) => [c.name, c]));
+    assert.equal(byName.title.nullable, false);
+    assert.ok(byName.title.defaultValue?.includes("untitled"));
+    assert.equal(byName.qty.dataType.toLowerCase(), "bigint");
+  },
+);

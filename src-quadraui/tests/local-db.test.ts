@@ -364,3 +364,42 @@ test("create script, rename, duplicate, truncate and drop work on a real SQLite 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("alterTable renames, adds and drops columns on a real SQLite file, and describeTable says what SQLite can alter", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-"));
+  const dbPath = path.join(dir, "fixture.sqlite");
+  const { DatabaseSync } = require("node:sqlite");
+  const fixture = new DatabaseSync(dbPath);
+  fixture.exec("create table t (id integer primary key, name text, spare text);insert into t values (1, 'a', 'x');");
+  fixture.close();
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  const columns = async () => (await session.describeTable("t", null, "table")).columns.map((c: { name: string }) => c.name);
+  try {
+    const { alter } = await session.describeTable("t", null, "table");
+    assert.equal(alter.renameColumn, true);
+    assert.equal(alter.addColumn, true);
+    assert.equal(alter.dropColumn, true);
+    assert.equal(alter.alterColumn, false); // SQLite can't change a column's type, nullability or default
+    assert.ok(alter.defaultColumnType);
+
+    const request = {
+      table: "t",
+      schema: null,
+      edits: [{ column: "name", name: "title" }],
+      adds: [{ name: "score", dataType: "integer", nullable: true, defaultValue: null }],
+      drops: ["spare"],
+    };
+    const sql = await session.alterTableSql(request);
+    assert.match(sql, /RENAME COLUMN/i);
+    assert.match(sql, /ADD COLUMN/i);
+    assert.match(sql, /DROP COLUMN/i);
+    assert.deepEqual(await columns(), ["id", "name", "spare"]); // the SQL alone changes nothing
+
+    await session.alterTable(request);
+    assert.deepEqual(await columns(), ["id", "title", "score"]);
+    assert.equal((await session.query("select title from t"))[0].rows[0][0], "a");
+  } finally {
+    await session.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
