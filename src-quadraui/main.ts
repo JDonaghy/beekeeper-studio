@@ -59,7 +59,7 @@
 //
 //     tsx main.ts [--tui|--native]
 
-import type { CellValue, ColumnInfo, ConnectionSpec, DbService, DbSession, ExportJob, FilterClause, OrderByClause, TableInfo } from "./services/db.ts";
+import type { CellValue, ColumnInfo, ConnectionSpec, CreateTableRequest, DbService, DbSession, ExportJob, FilterClause, NewTableDefaults, OrderByClause, TableInfo } from "./services/db.ts";
 import type { ExportFormState } from "./ui/export-dialog.ts";
 import type { ConnectionInput, ConnectionRecord, ConnectionStore, ConnectionSummary } from "./services/connection-store.ts";
 import type { HistoryEntry, QueryStore, SavedQuery } from "./services/query-store.ts";
@@ -70,7 +70,7 @@ import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
 import type { ConnectionFormState } from "./ui/connections.ts";
-import type { QueryResultSet, QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
+import type { NewTableTab, QueryResultSet, QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
 import type { MenuRect } from "./ui/tabs.ts";
 import type { ThemeEntry } from "./ui/themes.generated.ts";
 
@@ -119,6 +119,18 @@ const {
   tableOffsetFor,
 } = require("./ui/table-edits.ts");
 const { cell } = require("./ui/util.ts");
+const {
+  addNewTableColumn,
+  applyNewTableDefaults,
+  buildCreateRequest,
+  createNewTableTab,
+  isNewTableToggle,
+  newTableCellEditText,
+  qualifiedName,
+  removeNewTableColumn,
+  setNewTableCell,
+  toggleNewTableCell,
+} = require("./ui/new-table.ts");
 const {
   addKey,
   buildIndexRequest,
@@ -238,6 +250,7 @@ type ContextMenuTarget =
   | { kind: "sidebar-table"; index: number }
   | { kind: "result-row"; tabId: string; /** A multi-statement query tab's own `QueryTab.results` index, or `-1` for a table tab's grid (one grid per tab, no "which result" concept of its own). */ resultIndex: number; rowIdx: number; /** The right-clicked column's index into the result's columns, `null` on the row numbers. */ col: number | null }
   | { kind: "structure-row"; tabId: string; row: number }
+  | { kind: "new-table-row"; tabId: string; row: number }
   | { kind: "tab"; index: number }
   | { kind: "saved-query"; id: number }
   | { kind: "history"; id: number };
@@ -332,6 +345,7 @@ class BeekeeperQuadraui {
   private _tabSeq = 0;
   private _tableTabSeq = 0;
   private _structureTabSeq = 0;
+  private _newTableSeq = 0;
 
   /** Quick Search's own open/closed flag (`ui/quicksearch.ts`) -- `_view` swaps the whole body for it while open, the same shape Settings/Palette already use upstream. */
   quickSearchOpen = false;
@@ -407,7 +421,7 @@ class BeekeeperQuadraui {
       tickInterval: TOAST_TICK_INTERVAL,
       shell: {
         config: shellConfig(),
-        titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId, this.confirmWindowClose),
+        titleBarView: () => renderMenuBar((id: string) => this._onMenuActivate(id), THEMES, this.themeId, this.confirmWindowClose, this.session !== null),
         statusBarView: () => this._statusBarView(),
         sidebarView: () => this._sidebarView(),
         onShellEvent: (event: unknown) => this._onShellEvent(event),
@@ -787,6 +801,7 @@ class BeekeeperQuadraui {
       this._tabSeq = 0;
       this._tableTabSeq = 0;
       this._structureTabSeq = 0;
+      this._newTableSeq = 0;
       this._newTab();
     });
   }
@@ -943,6 +958,185 @@ class BeekeeperQuadraui {
     tab.structure = null;
     tab.applyError = null;
     return this._loadStructure(tab);
+  }
+
+  // ---- New Table (`ui/new-table.ts`) ----
+
+  /**
+   * File > New Table and the sidebar's "+": opens Beekeeper's table builder.
+   * A driver that can't create tables gets a message instead, as Beekeeper
+   * dims the menu item with the same reason.
+   */
+  private _openNewTableTab(): Promise<void> | void {
+    const session = this.session;
+    if (!session) return;
+    return session
+      .newTableDefaults()
+      .then((defaults: NewTableDefaults) => {
+        if (!defaults.allowed) {
+          this._pushToast(`Creating tables is not supported for ${this.connectionType ?? "this connection"}`, "Warning");
+          return;
+        }
+        this._newTableSeq += 1;
+        const tab = createNewTableTab(`new-table:${this._newTableSeq}`);
+        applyNewTableDefaults(tab, defaults);
+        this.tabs.push(tab);
+        this.activeTabIndex = this.tabs.length - 1;
+      })
+      .catch((err: Error) => this._pushToast(`Couldn't start a new table: ${err.message}`, "Error"));
+  }
+
+  private _newTableById(tabId: string): NewTableTab | undefined {
+    return this.tabs.find((t): t is NewTableTab => t.kind === "new-table" && t.id === tabId);
+  }
+
+  private _onNewTableName(tabId: string, value: string): void {
+    const tab = this._newTableById(tabId);
+    if (!tab) return;
+    tab.name = value;
+    tab.error = null;
+  }
+
+  private _onNewTableSchema(tabId: string, value: string): void {
+    const tab = this._newTableById(tabId);
+    if (!tab) return;
+    tab.schema = value;
+    tab.error = null;
+  }
+
+  private _onNewTableSelect(tabId: string, row: number): void {
+    const tab = this._newTableById(tabId);
+    if (tab) tab.selectedRow = row;
+  }
+
+  /** Nullable and Primary flip; any other cell starts its inline edit, from the value rather than its painted text. */
+  private _beginNewTableEdit(tab: NewTableTab, row: number, col: number, edit: CellEditState | null): void {
+    if (!tab.columns[row]) return;
+    tab.selectedRow = row;
+    tab.error = null;
+    if (isNewTableToggle(tab, col)) {
+      toggleNewTableCell(tab, row, col);
+      return;
+    }
+    const text = newTableCellEditText(tab, row, col);
+    const cursor = edit && text === edit.text ? edit.cursor : Buffer.byteLength(text);
+    tab.editing = { row, col, edit: { text, cursor } };
+  }
+
+  private _onNewTableEditRequest(tabId: string, row: number, col: number): void {
+    const tab = this._newTableById(tabId);
+    if (tab) this._beginNewTableEdit(tab, row, col, null);
+  }
+
+  private _onNewTableEditStart(tabId: string, row: number, col: number, edit: CellEditState): void {
+    const tab = this._newTableById(tabId);
+    if (tab) this._beginNewTableEdit(tab, row, col, edit);
+  }
+
+  private _onNewTableEditChange(tabId: string, edit: CellEditState): void {
+    const tab = this._newTableById(tabId);
+    if (tab?.editing) tab.editing.edit = edit;
+  }
+
+  private _onNewTableEditCommit(tabId: string, row: number, col: number, text: string): void {
+    const tab = this._newTableById(tabId);
+    if (!tab) return;
+    const editing = tab.editing;
+    tab.editing = null;
+    const at = editing ?? { row, col };
+    setNewTableCell(tab, at.row, at.col, text);
+  }
+
+  private _onNewTableEditCancel(tabId: string): void {
+    const tab = this._newTableById(tabId);
+    if (tab) tab.editing = null;
+  }
+
+  private _onNewTableContextMenu(tabId: string, row: number, position: { x: number; y: number }): void {
+    const tab = this._newTableById(tabId);
+    if (!tab?.columns[row]) return;
+    tab.selectedRow = row;
+    this._contextMenuTarget = { kind: "new-table-row", tabId, row };
+    this.app.actions.showOverlay("context_menu", { items: [{ id: "new-table-ctx:remove", label: cell("Remove column"), disabled: false }] }, position);
+  }
+
+  private _onNewTableContextPick(id: string): void {
+    const target = this._contextMenuTarget;
+    this._contextMenuTarget = null;
+    if (!target || target.kind !== "new-table-row" || id !== "new-table-ctx:remove") return;
+    const tab = this._newTableById(target.tabId);
+    if (!tab) return;
+    removeNewTableColumn(tab, target.row);
+    tab.selectedRow = null;
+    tab.editing = null;
+  }
+
+  private _onNewTableAdd(tabId: string): void {
+    const tab = this._newTableById(tabId);
+    if (!tab) return;
+    const row = addNewTableColumn(tab);
+    if (row !== null) tab.selectedRow = row;
+  }
+
+  /**
+   * Create Table and Ctrl+S: creates the table, reloads the sidebar, opens
+   * the new table's Structure tab and closes this one, as Beekeeper's
+   * builder does. An error (an empty name, or the driver's own) stays under
+   * the grid and the tab stays open with everything as it was.
+   */
+  private _onNewTableCreate(tabId: string): Promise<void> | void {
+    const tab = this._newTableById(tabId);
+    const session = this.session;
+    if (!tab || !session || !tab.defaults || tab.creating) return;
+    tab.error = null;
+    let request: CreateTableRequest;
+    try {
+      request = buildCreateRequest(tab);
+    } catch (err) {
+      tab.error = (err as Error).message;
+      return;
+    }
+    tab.creating = true;
+    return session
+      .createTable(request)
+      .then(() => this._reloadTables())
+      .then(() => {
+        this._pushToast(`${qualifiedName(tab)} created`, "Success");
+        const at = this.tabs.indexOf(tab);
+        if (at !== -1) this._closeTabAt(at);
+        const index = this.tables.findIndex((t) => t.name === request.name && (request.schema === null || t.schema === request.schema));
+        if (index !== -1) return this._openStructureTab(index);
+      })
+      .catch((err: Error) => {
+        tab.error = err.message;
+      })
+      .finally(() => {
+        tab.creating = false;
+      });
+  }
+
+  /** Copy to SQL: the `CREATE TABLE`, formatted, in a new query tab. */
+  private _onNewTableCopySql(tabId: string): Promise<void> | void {
+    const tab = this._newTableById(tabId);
+    const session = this.session;
+    if (!tab || !session || !tab.defaults) return;
+    tab.error = null;
+    let request: CreateTableRequest;
+    try {
+      request = buildCreateRequest(tab);
+    } catch (err) {
+      tab.error = (err as Error).message;
+      return;
+    }
+    return session
+      .createTableSql(request)
+      .then((sql: string) => {
+        this._newTab();
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(sql));
+      })
+      .catch((err: Error) => {
+        tab.error = err.message;
+      });
   }
 
   private _onStructureSelect(tabId: string, row: number): void {
@@ -1432,7 +1626,7 @@ class BeekeeperQuadraui {
     const tab = this.tabs.find((t) => t.id === target.tabId);
     if (!tab) return null;
     if (tab.kind === "table") return displayRowValues(tab, target.rowIdx);
-    if (tab.kind === "structure") return null;
+    if (tab.kind !== "query") return null;
     if (target.resultIndex < 0) return null;
     return tab.results[target.resultIndex]?.rows[target.rowIdx] ?? null;
   }
@@ -2166,6 +2360,7 @@ class BeekeeperQuadraui {
       this.activeTabIndex = index + 1;
       return;
     }
+    if (source.kind === "new-table") return this._openNewTableTab();
     if (source.kind === "structure") {
       this._structureTabSeq += 1;
       const copy = createStructureTab(`structure:${this._structureTabSeq}`, source.tableName, source.schema, source.entityKind);
@@ -2329,6 +2524,7 @@ class BeekeeperQuadraui {
     const tab = this.tabs[index];
     if (tab?.kind === "table") return this._onTableApply(tab.id);
     if (tab?.kind === "structure") return this._onStructureApply(tab.id);
+    if (tab?.kind === "new-table") return this._onNewTableCreate(tab.id);
     if (!tab || tab.kind !== "query") return;
     if (tab.savedQueryId !== null) return this._writeSavedQuery(tab, tab.title);
     this._askName("Saved Query Name", "", (title) => this._writeSavedQuery(tab, title));
@@ -2593,6 +2789,7 @@ class BeekeeperQuadraui {
 
   private _onMenuActivate(itemId: string): Promise<void> | void {
     if (itemId === "menu:new-tab") this._newTab();
+    else if (itemId === "menu:new-table") return this._openNewTableTab();
     else if (itemId === "menu:run") this._runTab(this.activeTabIndex);
     else if (itemId === "menu:quick-search") this._openQuickSearch();
     else if (itemId === "menu:quit") this._quit();
@@ -2647,6 +2844,7 @@ class BeekeeperQuadraui {
       if (id.startsWith("sidebar-ctx:")) this._onSidebarContextPick(id);
       else if (id.startsWith("result-ctx:") || id.startsWith("table-ctx:")) this._onResultContextPick(id);
       else if (id.startsWith("structure-ctx:")) this._onStructureContextPick(id);
+      else if (id.startsWith("new-table-ctx:")) this._onNewTableContextPick(id);
       else if (id.startsWith("tab-ctx:")) this._onTabContextPick(id);
       else if (id.startsWith("saved-ctx:")) this._onSavedQueryContextPick(id);
       else if (id.startsWith("history-ctx:")) this._onHistoryContextPick(id);
@@ -2796,6 +2994,7 @@ class BeekeeperQuadraui {
       pins: this.pins,
       hidden: this.hidden,
       onViewHidden: () => this._showHiddenDialog(),
+      onNewTable: () => this._openNewTableTab(),
       filterQuery: this.sidebarFilter,
       onFilterChange: (value: string) => (this.sidebarFilter = value),
       onToggleExpand: (path: number[]) => this._toggleTable(path),
@@ -2894,6 +3093,18 @@ class BeekeeperQuadraui {
       onStructureEditChange: (tabId: string, edit: CellEditState) => this._onStructureEditChange(tabId, edit),
       onStructureEditCommit: (tabId: string, row: number, col: number, text: string) => this._onStructureEditCommit(tabId, row, col, text),
       onStructureEditCancel: (tabId: string) => this._onStructureEditCancel(tabId),
+      onNewTableName: (tabId: string, value: string) => this._onNewTableName(tabId, value),
+      onNewTableSchema: (tabId: string, value: string) => this._onNewTableSchema(tabId, value),
+      onNewTableSelect: (tabId: string, row: number) => this._onNewTableSelect(tabId, row),
+      onNewTableEditRequest: (tabId: string, row: number, col: number) => this._onNewTableEditRequest(tabId, row, col),
+      onNewTableEditStart: (tabId: string, row: number, col: number, edit: CellEditState) => this._onNewTableEditStart(tabId, row, col, edit),
+      onNewTableEditChange: (tabId: string, edit: CellEditState) => this._onNewTableEditChange(tabId, edit),
+      onNewTableEditCommit: (tabId: string, row: number, col: number, text: string) => this._onNewTableEditCommit(tabId, row, col, text),
+      onNewTableEditCancel: (tabId: string) => this._onNewTableEditCancel(tabId),
+      onNewTableContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => this._onNewTableContextMenu(tabId, row, position),
+      onNewTableAdd: (tabId: string) => this._onNewTableAdd(tabId),
+      onNewTableCreate: (tabId: string) => this._onNewTableCreate(tabId),
+      onNewTableCopySql: (tabId: string) => this._onNewTableCopySql(tabId),
       onStructureContextMenu: (tabId: string, row: number, position: { x: number; y: number }) => this._onStructureContextMenu(tabId, row, position),
       onStructureAdd: (tabId: string) => this._onStructureAdd(tabId),
       onStructureApply: (tabId: string) => this._onStructureApply(tabId),

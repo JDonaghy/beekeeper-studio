@@ -351,4 +351,4 @@ function createStructureTab(id: string, tableName: string, schema: string | null
   };
 }
 
-module.exports = { createStructureTab, pillCanAdd, pillPendingCount, renderStructureTabContent, STRUCTURE_PILLS };
+module.exports = { createStructureTab, pillCanAdd, pillPendingCount, renderStructureTabContent, STRUCTURE_PILLS, STRUCTURE_ROW_HEIGHT_PX, structureWidths };

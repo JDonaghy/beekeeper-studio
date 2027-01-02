@@ -160,11 +160,19 @@ Roughly in the order they'd be worth doing:
    - the query tab on quadraui's `CodeEditor` (quadraui #3274, #3837 for a typed
      completions popup at the caret);
    - the longer-term vim/VS Code editor epic (quadraui #3766, #3261).
-2. **The rest of the table context menu:** Hide, Rename, Drop, Truncate, Duplicate,
-   "SQL: Create", Import from File. The fork's menu has View Data, View Structure,
-   Export To File, Copy Name, "SQL: Select Top" and Refresh.
-3. **Create Table and structure editing:** the Structure tab is read-only. Beekeeper
-   edits columns, indexes and relations, and creates tables.
+2. **Table context menu:** done, apart from Import from File, which is a paid feature in
+   the community edition. The menu has View Data, View Structure, Export To File, Copy
+   Name, Pin, Hide, "SQL: Create", "SQL: Select Top", Rename, Drop, Truncate, Duplicate
+   and Refresh.
+3. **Create Table and structure editing:** done. The Structure tab edits columns,
+   indexes and foreign keys, and a New Table tab (the sidebar's New button, File > New
+   Table) creates tables. Left out on purpose until quadraui has the widgets:
+   - column types and foreign key targets are typed, not picked from a list (Beekeeper
+     autocompletes them); an index's columns are typed as `a, b DESC`;
+   - rows can't be dragged to reorder in the table builder;
+   - Create Table from a File (paid) and the MongoDB collection builder.
+   The Postgres tests for all of this need a database and weren't run locally (no
+   Docker on the development machine); their first run is in CI.
 4. **Settings screen:** themes, fonts, editor options. The activity bar's Settings
    item has nothing behind it yet.
 5. **Query results extras:** Edit Data on query results, Visualize, "Download Full

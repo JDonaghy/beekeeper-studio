@@ -432,3 +432,35 @@ pgTest(
     assert.deepEqual((await session.describeTable("things", "bq_pg_keys", "table")).relations, []);
   },
 );
+
+pgTest(
+  "createTable builds and runs Beekeeper's CREATE TABLE in a schema, and newTableDefaults names the default schema",
+  "bq_pg_create",
+  `select 1`,
+  async (session) => {
+    const defaults = await session.newTableDefaults();
+    assert.equal(defaults.allowed, true);
+    assert.ok(defaults.defaultSchema, "Postgres has a default schema"); // usually public; depends on the search_path
+    assert.deepEqual([defaults.nullable, defaults.defaultValue, defaults.comments], [true, true, true]);
+
+    const request = {
+      name: "made",
+      schema: "bq_pg_create",
+      columns: [
+        ...defaults.columns,
+        { name: "label", dataType: "text", nullable: true, defaultValue: null, primaryKey: false, comment: "what it is" },
+      ],
+    };
+    const sql = await session.createTableSql(request);
+    assert.match(sql, /create table "bq_pg_create"\."made"/i);
+    assert.match(sql, /"id" serial/);
+
+    await session.createTable(request);
+    const structure = await session.describeTable("made", "bq_pg_create", "table");
+    assert.deepEqual(structure.columns.map((c) => c.name), ["id", "created_at", "label"]);
+    assert.equal(structure.columns.find((c) => c.name === "id")?.primaryKey, true);
+    assert.equal(structure.columns.find((c) => c.name === "label")?.comment, "what it is");
+
+    await assert.rejects(session.createTable(request), /already exists/i);
+  },
+);
