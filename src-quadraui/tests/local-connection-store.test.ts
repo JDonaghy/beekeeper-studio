@@ -122,3 +122,32 @@ test("the default db path is a real per-user path, not the cwd-relative ./tmp on
   assert.equal(platformInfo.appDbPath, resolved);
   assert.equal(platformInfo.userDirectory, path.join(os.homedir(), ".beekeeper-quadraui", "userData"));
 });
+
+test("a saved MySQL connection keeps its type and fields, and builds a mysql spec with MySQL's default port", async () => {
+  const { toConnectionSpec } = require("../services/connection-store.ts");
+  const store = createLocalConnectionStore(":memory:");
+  try {
+    const saved = await store.save({
+      name: "My MySQL",
+      driver: "mysql",
+      rememberPassword: true,
+      host: "db.example.com",
+      port: 3307,
+      user: "root",
+      password: "s3cret",
+      database: "app",
+    });
+    const fetched = await store.get(saved.id);
+    assert.equal(fetched?.driver, "mysql");
+    assert.equal((await store.list())[0].driver, "mysql");
+    assert.deepEqual(toConnectionSpec(fetched!), {
+      client: "mysql", host: "db.example.com", port: 3307, user: "root", password: "s3cret", database: "app", ssl: false,
+    });
+
+    // With no port saved, each driver falls back to its own.
+    assert.equal(toConnectionSpec({ id: 1, name: "n", driver: "mysql", rememberPassword: false }).port, 3306);
+    assert.equal(toConnectionSpec({ id: 1, name: "n", driver: "postgresql", rememberPassword: false }).port, 5432);
+  } finally {
+    await closeAppDb();
+  }
+});

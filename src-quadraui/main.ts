@@ -69,7 +69,7 @@ import type { SettingsStore } from "./services/settings-store.ts";
 import type { CellEditState } from "@quadraui/node/wire";
 import type { Loadable } from "./ui/query-panels.ts";
 import type { ColumnsByTable } from "./ui/sidebar.ts";
-import type { ConnectionFormState } from "./ui/connections.ts";
+import type { ConnectionFormState, Driver } from "./ui/connections.ts";
 import type { Appearance } from "./ui/settings.ts";
 import type { NewTableTab, QueryResultSet, QueryTab, StructurePill, StructureTab, Tab, TableTab } from "./ui/types.ts";
 import type { MenuRect } from "./ui/tabs.ts";
@@ -91,7 +91,7 @@ const { createMemoryHiddenStore } = require("./services/memory-hidden-store.ts")
 const { createMemorySettingsStore } = require("./services/memory-settings-store.ts");
 const { APPEARANCE, DONT_CONFIRM_WINDOW_CLOSE, THEME_ID } = require("./services/settings-store.ts");
 const { HISTORY_CONTEXT_MENU_ITEMS, renderHistoryPanel, renderSavedQueriesPanel, SAVED_QUERY_CONTEXT_MENU_ITEMS } = require("./ui/query-panels.ts");
-const { ALL_DRIVER_TILES, blankForm, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
+const { ALL_DRIVER_TILES, blankForm, DEFAULT_PORTS, DRIVERS, isSupportedDriver, renderConnectionsScreen } = require("./ui/connections.ts");
 const { toConnectionSpec } = require("./services/connection-store.ts");
 const {
   createQueryTab,
@@ -636,7 +636,7 @@ class BeekeeperQuadraui {
       driverIdx: Math.max(DRIVERS.indexOf(record.driver), 0),
       path: record.path ?? "",
       host: record.host ?? "localhost",
-      port: record.port != null ? String(record.port) : "5432",
+      port: record.port != null ? String(record.port) : String(DEFAULT_PORTS[record.driver as Driver] ?? 5432),
       user: record.user ?? "",
       password: record.password ?? "",
       database: record.database ?? "",
@@ -652,6 +652,10 @@ class BeekeeperQuadraui {
   /** A Connection Type pick: switches the form for a driver `DbService` connects, refuses any other with a status note. */
   private _onDriverChange(driver: string): void {
     if (isSupportedDriver(driver)) {
+      // A port nobody has changed follows the switch: Postgres' 5432 becomes MySQL's 3306. The blank form starts on SQLite with 5432 in it, so any driver's default counts as unchanged.
+      const untouched = this.form.port === "" || Object.values(DEFAULT_PORTS).some((p) => p !== null && String(p) === this.form.port);
+      const next = DEFAULT_PORTS[driver as Driver];
+      if (untouched && next !== null) this.form.port = String(next);
       this.form.driverIdx = DRIVERS.indexOf(driver);
       return;
     }
@@ -1535,7 +1539,7 @@ class BeekeeperQuadraui {
     if (id === "sidebar-ctx:structure") return this._openStructureTab(target.index);
     if (id === "sidebar-ctx:export") return this._openExportDialog(table.name, table.schema ?? null, null);
     if (id === "sidebar-ctx:copy-name") return this._copyToClipboard(table.name, `Copied "${table.name}"`);
-    if (id === "sidebar-ctx:select-top") return this._openSelectTop(table.name);
+    if (id === "sidebar-ctx:select-top") return this._openSelectTop(table);
     if (id === "sidebar-ctx:refresh") return this._refreshTableColumns(target.index);
     if (id === "sidebar-ctx:sql-create") return this._openCreateScript(table);
     if (id === "sidebar-ctx:rename") return this._renameTable(table);
@@ -1562,7 +1566,8 @@ class BeekeeperQuadraui {
   /** `sql` through `sql-formatter` for the open driver; the text as it is when the formatter can't read it. */
   private _formatScript(sql: string): string {
     try {
-      return formatSql(sql, { language: this._connectionSpec?.client === "postgresql" ? "postgresql" : "sqlite" });
+      const client = this._connectionSpec?.client;
+      return formatSql(sql, { language: client === "postgresql" || client === "mysql" ? client : "sqlite" });
     } catch {
       return sql;
     }
@@ -1637,10 +1642,23 @@ class BeekeeperQuadraui {
   }
 
   /** "SQL: Select Top": a new query tab holding a `SELECT` of the table's first 100 rows, not yet run, as Beekeeper's own menu item does. */
-  private _openSelectTop(tableName: string): void {
-    this._newTab();
-    const quoted = `"${tableName.replace(/"/g, '""')}"`;
-    this.tabs[this.activeTabIndex].doc.setText(`SELECT * FROM ${quoted} LIMIT 100;`);
+  private _openSelectTop(table: TableInfo): Promise<void> | void {
+    const session = this.session;
+    if (!session) return;
+    return session
+      .listColumns(table.name, table.schema)
+      .then((columns: ColumnInfo[]) =>
+        session.selectTopSql(
+          table.name,
+          table.schema,
+          columns.map((c) => c.name),
+        ),
+      )
+      .then((sql: string) => {
+        this._newTab();
+        this.tabs[this.activeTabIndex].doc.setText(this._formatScript(sql));
+      })
+      .catch((err: Error) => this._pushToast(`An error occured while loading the SQL for '${table.name}' - ${err.message}`, "Error"));
   }
 
   /**

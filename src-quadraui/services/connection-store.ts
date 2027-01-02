@@ -9,7 +9,7 @@
 import type { ConnectionSpec } from "./db.ts";
 
 /** One driver this fork's connection form knows how to build -- the same set `db.ts`'s `ConnectionSpec` supports. */
-export type ConnectionDriver = "sqlite" | "postgresql";
+export type ConnectionDriver = "sqlite" | "postgresql" | "mysql";
 
 /** A saved connection's row in the list, with nothing sensitive in it. */
 export interface ConnectionSummary {
@@ -35,7 +35,7 @@ export interface ConnectionRecord extends ConnectionSummary {
   rememberPassword: boolean;
   // sqlite
   path?: string;
-  // postgresql
+  // postgresql and mysql
   host?: string;
   port?: number;
   user?: string;
@@ -63,9 +63,9 @@ export function toConnectionSpec(record: ConnectionRecord): ConnectionSpec {
     return { client: "sqlite", path: record.path ?? "" };
   }
   return {
-    client: "postgresql",
+    client: record.driver,
     host: record.host ?? "localhost",
-    port: record.port ?? 5432,
+    port: record.port ?? (record.driver === "mysql" ? 3306 : 5432),
     user: record.user ?? "",
     password: record.password ?? "",
     database: record.database ?? "",

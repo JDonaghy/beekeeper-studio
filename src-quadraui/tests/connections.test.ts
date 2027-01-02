@@ -203,7 +203,7 @@ test("an unsupported connection type can't be chosen", async () => {
     assert.equal(bq.form.driverIdx, 0);
 
     // LibSQL, right below SQLite in the dropdown, isn't in `DRIVERS`
-    // (`DbService` only connects sqlite and postgresql yet): picking it
+    // (`DbService` only connects sqlite, postgresql and mysql yet): picking it
     // leaves the form on sqlite and says why.
     h.focus("conn:driver");
     h.press("Down");

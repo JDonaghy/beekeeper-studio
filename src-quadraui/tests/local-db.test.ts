@@ -502,3 +502,21 @@ test("createTable: newTableDefaults says what a new table starts from; createTab
     await session.close();
   }
 });
+
+test("selectTopSql writes the first 100 rows' query, and it runs", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bq-localdb-"));
+  const dbPath = path.join(dir, "top.sqlite");
+  const { DatabaseSync } = require("node:sqlite");
+  const fixture = new DatabaseSync(dbPath);
+  fixture.exec("create table t (id integer primary key, name text); insert into t values (1, 'a');");
+  fixture.close();
+  const session = await createLocalDbService().connect({ client: "sqlite", path: dbPath });
+  try {
+    const sql = await session.selectTopSql("t", null, ["id", "name"]);
+    assert.match(sql, /select/i);
+    assert.match(sql, /limit 100/i);
+    assert.deepEqual((await session.query(sql))[0].rows.map((r) => [Number(r[0]), r[1]]), [[1, "a"]]);
+  } finally {
+    await session.close();
+  }
+});

@@ -54,6 +54,9 @@ function fakeDb(columnsCalls: string[] = []) {
           columnsCalls.push(table);
           return [{ name: "id", dataType: "integer", nullable: false, primaryKey: true }];
         },
+        async selectTopSql(table: string, _schema: string | null, columns: string[]) {
+          return `SELECT ${columns.map((c) => `"${c}"`).join(", ")} FROM "${table}" LIMIT 100;`;
+        },
         async selectTop() {
           return { columns: ["id", "name"], rows: [[10, "row-a"], [11, "row-b"]], rowCount: 2, totalRows: 2 };
         },
@@ -414,11 +417,16 @@ test("a right-click on a sidebar table opens View Data/Copy Name/SQL: Select Top
     h.rightClickText("TBL fruit");
     h.refresh();
     h.clickText("SQL: Select Top");
-    await bq.app.drain(5000);
+    // A menu pick's promise isn't one `drain` waits on, so wait for the query to land in its tab.
+    for (let i = 0; i < 100 && bq.tabs[bq.activeTabIndex].doc.getText() === ""; i++) {
+      await bq.app.drain(50);
+      await new Promise((r) => setTimeout(r, 10));
+    }
     h.refresh();
     const selectTab = bq.tabs[bq.activeTabIndex];
     assert.equal(selectTab.kind, "query");
-    assert.equal((selectTab as { doc: { getText(): string } }).doc.getText(), 'SELECT * FROM "fruit" LIMIT 100;');
+    // The driver writes the query (from the table's column names) and the tab formats it.
+    assert.match((selectTab as { doc: { getText(): string } }).doc.getText(), /SELECT\s+"id"\s+FROM\s+"fruit"\s+LIMIT\s+100;/);
 
     h.rightClickText("TBL fruit");
     h.refresh();
